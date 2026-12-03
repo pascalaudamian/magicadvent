@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>24 Little Moments – Baby's First Christmas</title>
+    <meta
+      name="description"
+      content="A private digital Advent Calendar dedicated to Baby's First Christmas. 24 days, 24 little memories, one beautiful story."
+    />
+    <meta property="og:title" content="24 Little Moments – Baby's First Christmas" />
+    <meta
+      property="og:description"
+      content="A private digital Advent Calendar dedicated to Baby's First Christmas."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=DM+Sans:wght@400;500;600&family=Fraunces:ital,wght@0,400;0,500;0,600;1,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('lm_global_appearance_cache_v1');
+          if (!raw) return;
+          var vars = JSON.parse(raw);
+          if (!vars || typeof vars !== 'object') return;
+          var root = document.documentElement;
+          for (var k in vars) {
+            if (Object.prototype.hasOwnProperty.call(vars, k) && (k.indexOf('--app-') === 0 || k.indexOf('--color-') === 0)) {
+              var val = String(vars[k]);
+              if (val.length <= 160 && val.indexOf(';') === -1 && val.indexOf('url(') === -1) {
+                root.style.setProperty(k, val);
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[var(--app-background,#FFF8F3)] text-[var(--app-text,#54202D)] antialiased overflow-x-hidden selection:bg-[var(--app-primary,#8F1238)]/20 selection:text-[var(--app-text,#54202D)]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

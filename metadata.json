@@ -1,0 +1,6 @@
+{
+  "name": "24 Little Moments – Baby's First Christmas",
+  "description": "A private luxury digital Advent Calendar dedicated to a baby's first Christmas, with daily photo surprises, personalized messages, and a protected family admin studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
