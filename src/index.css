@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* Legacy aliases preserved for backward compatibility */
+    --bg-ivory: #FAF8F3;
+    --bg-cream: #F4EFE6;
+    --border-champagne: #E8DED0;
+    --gold-primary: #C4A477;
+    --gold-accent: #A98B68;
+    --text-umber: #51483F;
+    --text-muted: #7B7065;
+
+    /* Global Application Branding Tokens (default: Ruby Christmas) */
+    --app-theme-id: ruby-christmas;
+    --app-primary: #8F1238;
+    --app-primary-fg: #FFFFFF;
+    --app-primary-soft: rgba(143, 18, 56, 0.1);
+    --app-secondary: #D72650;
+    --app-secondary-fg: #FFFFFF;
+    --app-secondary-soft: rgba(215, 38, 80, 0.12);
+    --app-accent: #F04E68;
+    --app-accent-soft: rgba(240, 78, 104, 0.16);
+    --app-highlight: #F7B844;
+    --app-highlight-soft: rgba(247, 184, 68, 0.2);
+    --app-christmas-green: #176B50;
+    --app-background: #FFF8F3;
+    --app-surface: #FFFFFF;
+    --app-surface-tint: rgba(255, 248, 243, 0.72);
+    --app-text: #54202D;
+    --app-muted: #806C72;
+    --app-border: #EBD9DD;
+    --app-border-width: 1px;
+    --app-success: #176B50;
+    --app-success-soft: rgba(23, 107, 80, 0.12);
+    --app-warning: #C87D12;
+    --app-warning-soft: rgba(200, 125, 18, 0.14);
+    --app-error: #B91C3B;
+    --app-error-soft: rgba(185, 28, 59, 0.12);
+    --app-heading-font: "Cormorant Garamond", Georgia, serif;
+    --app-body-font: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --app-btn-radius: 12px;
+    --app-card-radius: 22px;
+    --app-shadow: 0 14px 34px -20px rgba(84, 32, 45, 0.16), 0 2px 6px -2px rgba(84, 32, 45, 0.05);
+    --app-btn-bg: #8F1238;
+    --app-btn-text: #FFFFFF;
+    --app-btn-border: #8F1238;
+    --app-density-pad: 1.25rem;
+
+    /* Semantic aliases */
+    --color-primary: var(--app-primary);
+    --color-secondary: var(--app-secondary);
+    --color-accent: var(--app-accent);
+    --color-highlight: var(--app-highlight);
+    --color-background: var(--app-background);
+    --color-surface: var(--app-surface);
+    --color-text: var(--app-text);
+    --color-muted: var(--app-muted);
+    --color-border: var(--app-border);
+    --color-success: var(--app-success);
+    --color-warning: var(--app-warning);
+    --color-error: var(--app-error);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--app-body-font);
+    background-color: var(--app-background);
+    color: var(--app-text);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--app-body-font);
+    background-color: var(--app-background);
+    color: var(--app-text);
+  }
+
+  button, a, select, input, textarea {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, .font-serif-display {
+    font-family: var(--app-heading-font);
+  }
+
+  /* Individual Calendar Scope stays strictly isolated from Global Typography */
+  .calendar-scope {
+    font-family: var(--calendar-body-font, "Plus Jakarta Sans", sans-serif);
+  }
+  .calendar-scope h1,
+  .calendar-scope h2,
+  .calendar-scope h3,
+  .calendar-scope .font-serif-display {
+    font-family: var(--calendar-heading-font, "Cormorant Garamond", Georgia, serif);
+  }
+
+  .font-handwritten {
+    font-family: "Caveat", cursive;
+  }
+}
+
+/* Global Branded Semantic Primitives */
+.app-surface {
+  background-color: var(--app-surface);
+  color: var(--app-text);
+  border-color: var(--app-border);
+  border-width: var(--app-border-width);
+  border-style: solid;
+  border-radius: var(--app-card-radius);
+  box-shadow: var(--app-shadow);
+}
+
+.app-card {
+  background-color: var(--app-surface);
+  color: var(--app-text);
+  border: var(--app-border-width) solid var(--app-border);
+  border-radius: var(--app-card-radius);
+}
+
+.app-btn-primary {
+  background-color: var(--app-btn-bg);
+  color: var(--app-btn-text);
+  border: 1px solid var(--app-btn-border);
+  border-radius: var(--app-btn-radius);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 150ms ease;
+}
+
+.app-btn-primary:hover:not(:disabled) {
+  background-color: var(--app-secondary);
+  border-color: var(--app-secondary);
+  color: var(--app-secondary-fg);
+}
+
+.app-btn-secondary {
+  background-color: var(--app-surface);
+  color: var(--app-text);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-btn-radius);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.app-btn-secondary:hover:not(:disabled) {
+  border-color: var(--app-primary);
+  background-color: var(--app-background);
+}
+
+.app-input {
+  background-color: var(--app-background);
+  color: var(--app-text);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-btn-radius);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.app-input:focus {
+  outline: none;
+  border-color: var(--app-primary);
+  box-shadow: 0 0 0 3px var(--app-primary-soft);
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle golden glow for today's unlocked door */
+@keyframes champagneGlow {
+  0%, 100% {
+    box-shadow: 0 8px 28px -6px rgba(196, 164, 119, 0.35), 0 0 0 1px rgba(196, 164, 119, 0.45);
+  }
+  50% {
+    box-shadow: 0 12px 34px -4px rgba(196, 164, 119, 0.55), 0 0 0 2px rgba(196, 164, 119, 0.7);
+  }
+}
+
+.today-door-glow {
+  animation: champagneGlow 3.6s ease-in-out infinite;
+}
+
+@keyframes ambientTwinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 0.9; transform: scale(1.15); }
+}
+
+@keyframes bokehDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(12px, -16px, 0) scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-door-glow {
+    animation: none;
+    box-shadow: 0 8px 24px -6px rgba(196, 164, 119, 0.4), 0 0 0 1.5px rgba(196, 164, 119, 0.6);
+  }
+  .ambient-twinkle,
+  .bokeh-drift {
+    animation: none !important;
+  }
+}
+
+/* Tabular numerals helper */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--app-background);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--app-border);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--app-primary);
+}
+
