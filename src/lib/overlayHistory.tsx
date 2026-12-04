@@ -12,7 +12,7 @@ interface OverlayStackEntry {
 interface OverlayHistoryContextValue {
   registerOverlay: (id: string, onClose: () => void) => () => void;
   pushRouteHistory: (targetPath: string) => void;
-  setRoutePopStateHandler: (handler: () => void) => void;
+  setRoutePopStateHandler: (handler: (() => void) | null) => void;
 }
 
 const OverlayHistoryContext = createContext<OverlayHistoryContextValue | null>(null);
@@ -148,14 +148,15 @@ export function OverlayHistoryProvider({ children }: { children: React.ReactNode
           return;
         }
       }
-      if (window.location.pathname !== targetPath) {
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (currentFull !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
     },
     [syncBodyScrollLock]
   );
 
-  const setRoutePopStateHandler = useCallback((handler: () => void) => {
+  const setRoutePopStateHandler = useCallback((handler: (() => void) | null) => {
     routePopHandlerRef.current = handler;
   }, []);
 
@@ -184,11 +185,12 @@ export function useOverlayHistoryNavigation() {
   if (!ctx) {
     return {
       pushRouteHistory: (targetPath: string) => {
-        if (window.location.pathname !== targetPath) {
+        const currentFull = `${window.location.pathname}${window.location.search}`;
+        if (currentFull !== targetPath) {
           window.history.pushState({}, '', targetPath);
         }
       },
-      setRoutePopStateHandler: (_handler: () => void) => {},
+      setRoutePopStateHandler: (_handler: (() => void) | null) => {},
     };
   }
   return {

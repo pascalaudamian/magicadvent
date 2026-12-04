@@ -95,19 +95,14 @@ export function FamilyAccessGate({
 
         <div className="md:col-span-7 p-7 sm:p-10 flex flex-col justify-center">
           <p className="text-xs font-medium tracking-wide" style={{ color: typo.accentColor }}>
-            Private Family Keepsake
+            24 Little Moments · Private Keepsake
           </p>
           <h1
             className="mt-2 text-3xl sm:text-4xl font-medium"
             style={{ fontFamily: titleFont, color: typo.titleColor }}
           >
-            {calendarTitle || '24 Little Moments'}
+            Private Advent Calendar
           </h1>
-          {babyName && (
-            <p className="mt-1 font-handwritten text-2xl" style={{ color: typo.accentColor }}>
-              {babyName}&apos;s First Christmas
-            </p>
-          )}
 
           {!publicEnabled ? (
             <p className="mt-4 text-sm leading-relaxed" style={{ color: typo.subtitleColor }}>

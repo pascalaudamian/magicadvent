@@ -1,17 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Gift, Sparkles, AlertCircle, ArrowRight, UserPlus, LogIn, CalendarHeart } from 'lucide-react';
+import { Gift, Sparkles, AlertCircle, ArrowRight, UserPlus, LogIn, CalendarHeart, Images } from 'lucide-react';
 import { acceptInvitationToken, fetchInvitationPreview } from '../lib/api';
-import type { InvitationPreviewResponse, UserProfile } from '../types/calendar';
+import type { InvitationPreviewResponse, ResourceType, UserProfile } from '../types/calendar';
 import { useToast } from './ToastContext';
 
 const ORNAMENT_IMAGE = '/src/assets/images/ornament_ribbon_detail_1796115385220.jpg';
+
+export interface AcceptedInviteTarget {
+  resourceType?: ResourceType;
+  calendarId?: string | null;
+  memoryWallId?: string | null;
+}
 
 interface InvitationLandingPageProps {
   token: string;
   authChecking?: boolean;
   isAuthenticated: boolean;
   user?: UserProfile | null;
-  onAccepted: (calendarId?: string) => Promise<void> | void;
+  onAccepted: (target: AcceptedInviteTarget) => Promise<void> | void;
   onNavigateLogin: () => void;
   onNavigateSignUp: () => void;
 }
@@ -69,8 +75,18 @@ export function InvitationLandingPage({
     setAccepting(true);
     try {
       const accepted = await acceptInvitationToken(token, displayName.trim());
-      notify('Invitation accepted. Welcome to the family calendar!', 'success');
-      await onAccepted(accepted.calendarId);
+      const isWall = accepted.resourceType === 'memory_wall';
+      notify(
+        isWall
+          ? 'Invitation accepted. Welcome to the Memory Wall!'
+          : 'Invitation accepted. Welcome to the family calendar!',
+        'success'
+      );
+      await onAccepted({
+        resourceType: accepted.resourceType,
+        calendarId: accepted.calendarId,
+        memoryWallId: accepted.memoryWallId,
+      });
     } catch (err) {
       notify((err as Error).message, 'error');
       const refreshed = await fetchInvitationPreview(token).catch(() => null);
@@ -82,12 +98,13 @@ export function InvitationLandingPage({
 
   const invalidReasonCopy: Record<InvitationPreviewResponse['reason'], string> = {
     valid: '',
-    invalid: 'This private invitation link is not recognized. Please ask the parents for a fresh link.',
-    expired: 'This invitation link has expired. Please ask the parents to create a new invitation.',
-    revoked: 'Access for this invitation link has been revoked by the calendar administrators.',
+    invalid: 'This private invitation link is not recognized. Please ask the owner for a fresh link.',
+    expired: 'This invitation link has expired. Please ask the owner to create a new invitation.',
+    revoked: 'Access for this invitation link has been revoked by the owner.',
     exhausted: 'This invitation link has reached its maximum number of uses.',
   };
 
+  const isWallPreview = preview?.resource_type === 'memory_wall';
   const fallbackNamePreview = user?.full_name?.trim() || 'Family Member';
   const isBusyLoading = loading || authChecking;
 
@@ -118,7 +135,7 @@ export function InvitationLandingPage({
 
         <div className="md:col-span-7 p-7 sm:p-10 flex flex-col justify-center">
           <p className="text-xs font-medium tracking-wide" style={{ color: 'var(--app-primary)' }}>
-            24 Little Moments · December {preview?.calendar_year || 2026}
+            24 Little Moments · Private Family Invitation
           </p>
 
           {isBusyLoading ? (
@@ -144,7 +161,9 @@ export function InvitationLandingPage({
                 className="mt-1.5 text-sm leading-relaxed"
                 style={{ color: 'var(--app-muted)' }}
               >
-                You have received a private family invitation to explore the Advent Calendar and Memory Wall.
+                {isWallPreview
+                  ? "You've been invited to view a private family Memory Wall."
+                  : "You've been invited to view a private family Advent Calendar."}
               </p>
 
               <div
@@ -154,32 +173,43 @@ export function InvitationLandingPage({
                   borderColor: 'var(--app-border)',
                 }}
               >
-                <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: 'var(--app-primary)' }}>
-                  <CalendarHeart className="w-3.5 h-3.5" />
-                  <span>Private Advent Calendar &amp; Memory Wall</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: 'var(--app-primary)' }}>
+                    {isWallPreview ? (
+                      <Images className="w-3.5 h-3.5" />
+                    ) : (
+                      <CalendarHeart className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isWallPreview
+                        ? 'Private Family Memory Wall'
+                        : 'Private Family Advent Calendar'}
+                    </span>
+                  </div>
+                  {preview.invited_role && (
+                    <span
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-md border capitalize"
+                      style={{
+                        borderColor: 'var(--app-border)',
+                        backgroundColor: 'var(--app-surface)',
+                        color: 'var(--app-primary)',
+                      }}
+                    >
+                      {preview.invited_role} access
+                    </span>
+                  )}
                 </div>
                 <p
-                  className="font-serif-display text-2xl"
+                  className="font-serif-display text-xl sm:text-2xl"
                   style={{ color: 'var(--app-text)' }}
                 >
-                  {preview.calendar_title || '24 Little Moments'}
+                  {isWallPreview
+                    ? 'Shared Family Memory Wall'
+                    : 'Shared Family Advent Calendar'}
                 </p>
-                {preview.baby_name && (
-                  <p
-                    className="font-handwritten text-2xl"
-                    style={{ color: 'var(--app-primary)' }}
-                  >
-                    {preview.baby_name}&apos;s First Christmas
-                  </p>
-                )}
-                {preview.invited_name && (
-                  <p className="pt-1 text-xs" style={{ color: 'var(--app-muted)' }}>
-                    Prepared for{' '}
-                    <span className="font-medium" style={{ color: 'var(--app-text)' }}>
-                      {preview.invited_name}
-                    </span>
-                  </p>
-                )}
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--app-muted)' }}>
+                  Details and photographs remain private until you sign in and accept this invitation.
+                </p>
               </div>
 
               {isAuthenticated ? (

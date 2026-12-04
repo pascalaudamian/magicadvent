@@ -7,6 +7,7 @@ interface AccessDeniedPageProps {
   onNavigateLogin: () => void;
   onNavigateSignUp?: () => void;
   onBackToCalendar?: () => void;
+  onBackHome?: () => void;
 }
 
 export function AccessDeniedPage({
@@ -16,6 +17,7 @@ export function AccessDeniedPage({
   onNavigateLogin,
   onNavigateSignUp,
   onBackToCalendar,
+  onBackHome,
 }: AccessDeniedPageProps) {
   const isAdminDenied = variant === 'admin';
 
@@ -44,7 +46,7 @@ export function AccessDeniedPage({
           className="mt-1.5 font-serif-display text-3xl sm:text-4xl font-medium"
           style={{ color: 'var(--app-text)' }}
         >
-          {isAdminDenied ? 'Administrator Access Required' : 'Private Calendar'}
+          {isAdminDenied ? 'Administrator Access Required' : 'Private Advent Calendar'}
         </h1>
 
         <p
@@ -52,10 +54,12 @@ export function AccessDeniedPage({
           style={{ color: 'var(--app-muted)' }}
         >
           {isAdminDenied
-            ? 'Your current account has family member permissions and cannot open the Parent Studio management dashboard.'
+            ? 'Your current account has family member permissions and cannot open this studio management section.'
             : reason === 'revoked'
-            ? 'Your previous invitation session is no longer active. Please request a new invitation link from the parents.'
-            : '24 Little Moments is shared privately by invitation only. Please open your personal invitation link or sign in with an authorized family account.'}
+            ? 'Your previous invitation session is no longer active. Please request a new invitation link from the owner.'
+            : reason === 'no_calendar'
+            ? 'You do not have an active Advent Calendar open yet. Create your own in your personal workspace or open a private invitation link.'
+            : 'Advent Calendars and Memory Walls are private. Sign in to open your personal workspace or open a private invitation link.'}
         </p>
 
         <div className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -75,7 +79,7 @@ export function AccessDeniedPage({
                 onClick={onNavigateLogin}
                 className="app-btn-primary w-full sm:w-auto min-h-[44px] px-6 py-2.5 text-sm font-medium"
               >
-                {isAuthenticated ? 'Switch Account' : 'Sign In'}
+                {isAuthenticated ? 'Open My Workspace' : 'Sign In'}
               </button>
               {onNavigateSignUp && !isAuthenticated && (
                 <button
@@ -83,7 +87,16 @@ export function AccessDeniedPage({
                   onClick={onNavigateSignUp}
                   className="app-btn-secondary w-full sm:w-auto min-h-[44px] px-5 py-2.5 text-sm font-medium"
                 >
-                  Create Family Account
+                  Create Account
+                </button>
+              )}
+              {onBackHome && (
+                <button
+                  type="button"
+                  onClick={onBackHome}
+                  className="app-btn-secondary w-full sm:w-auto min-h-[44px] px-5 py-2.5 text-sm font-medium"
+                >
+                  Back to Home
                 </button>
               )}
             </>

@@ -15,11 +15,18 @@ import {
   Plus,
   X,
   Paintbrush,
+  FolderHeart,
+  ImagePlus,
 } from 'lucide-react';
 import type { CalendarSummary, UserProfile } from '../../types/calendar';
+import { useOverlayBack } from '../../lib/overlayHistory';
 
 export type AdminTab =
   | 'overview'
+  | 'my-calendars'
+  | 'my-memory-walls'
+  | 'shared'
+  | 'memory-wall-studio'
   | 'calendar'
   | 'photos'
   | 'messages'
@@ -37,10 +44,12 @@ interface AdminSidebarProps {
   mobileOpen: boolean;
   calendars: CalendarSummary[];
   selectedCalendarId: string;
+  hasOwnedResources: boolean;
   canCustomizeTheme: boolean;
   canCreateCalendar: boolean;
   onSelectCalendar: (calendarId: string) => void;
   onOpenCreateCalendar: () => void;
+  onOpenCreateMemoryWall: () => void;
   onCloseMobile: () => void;
   onSelectTab: (tab: AdminTab) => void;
   onOpenShareModal: () => void;
@@ -48,29 +57,11 @@ interface AdminSidebarProps {
   onLogout: () => void;
 }
 
-const NAV_ITEMS: Array<{
+interface NavItem {
   id: AdminTab;
   label: string;
   icon: typeof LayoutDashboard;
-  minAccess: 'all' | 'editor' | 'theme' | 'admin' | 'platform-admin';
-}> = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard, minAccess: 'all' },
-  { id: 'calendar', label: 'My Calendar', icon: CalendarDays, minAccess: 'all' },
-  { id: 'photos', label: 'Manage Photos', icon: Upload, minAccess: 'editor' },
-  { id: 'messages', label: 'Daily Messages', icon: MessageSquareHeart, minAccess: 'editor' },
-  { id: 'design', label: 'Calendar Design', icon: Palette, minAccess: 'theme' },
-  { id: 'invitations', label: 'Family Invitations', icon: MailPlus, minAccess: 'admin' },
-  { id: 'family', label: 'Family Members', icon: Users, minAccess: 'admin' },
-  { id: 'gallery', label: 'Memory Wall', icon: Images, minAccess: 'all' },
-  { id: 'settings', label: 'Calendar Settings', icon: Settings, minAccess: 'admin' },
-  {
-    id: 'brand-studio',
-    label: 'Appearance & Brand Studio',
-    icon: Paintbrush,
-    minAccess: 'platform-admin',
-  },
-  { id: 'account', label: 'Account Settings', icon: UserCog, minAccess: 'all' },
-];
+}
 
 function getInitials(name?: string, email?: string): string {
   const source = (name || email || 'AD').trim();
@@ -87,34 +78,72 @@ export function AdminSidebar({
   mobileOpen,
   calendars,
   selectedCalendarId,
+  hasOwnedResources,
   canCustomizeTheme,
   canCreateCalendar,
   onSelectCalendar,
   onOpenCreateCalendar,
+  onOpenCreateMemoryWall,
   onCloseMobile,
   onSelectTab,
   onOpenShareModal,
   onViewCalendar,
   onLogout,
 }: AdminSidebarProps) {
+  useOverlayBack('admin-mobile-sidebar', mobileOpen, onCloseMobile);
   const activeSummary = calendars.find((c) => c.id === selectedCalendarId);
   const isPlatformAdmin = user.role === 'admin';
-  const isCalendarAdmin = isPlatformAdmin || Boolean(activeSummary?.is_owner);
+  const isCalendarAdmin = Boolean(activeSummary?.is_owner) || (isPlatformAdmin && !activeSummary);
   const canEditContent =
-    isCalendarAdmin || user.role === 'editor' || Boolean(activeSummary?.can_edit_content);
+    Boolean(activeSummary?.is_owner) || Boolean(activeSummary?.can_edit_content);
 
-  const visibleItems = NAV_ITEMS.filter((item) => {
-    if (item.minAccess === 'all') return true;
-    if (item.minAccess === 'editor') return canEditContent;
-    if (item.minAccess === 'theme') return canCustomizeTheme || isCalendarAdmin;
-    if (item.minAccess === 'platform-admin') return isPlatformAdmin;
-    return isCalendarAdmin;
-  });
+  const workspaceItems: NavItem[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'my-calendars', label: 'My Advent Calendars', icon: CalendarDays },
+    { id: 'my-memory-walls', label: 'My Memory Walls', icon: Images },
+    { id: 'shared', label: 'Shared With Me', icon: FolderHeart },
+    ...(hasOwnedResources || isCalendarAdmin
+      ? [{ id: 'invitations' as AdminTab, label: 'Invitations', icon: MailPlus }]
+      : []),
+    ...(selectedCalendarId && isCalendarAdmin
+      ? [{ id: 'family' as AdminTab, label: 'Family & Collaborators', icon: Users }]
+      : []),
+  ];
 
-  const calendarItems = visibleItems.filter((i) => i.minAccess !== 'platform-admin' && i.id !== 'account');
-  const platformItems = visibleItems.filter((i) => i.minAccess === 'platform-admin' || i.id === 'account');
+  const hasSelectedCalendar = Boolean(selectedCalendarId && activeSummary);
+  const calendarStudioItems: NavItem[] = hasSelectedCalendar
+    ? [
+        { id: 'calendar', label: 'My Calendar', icon: CalendarDays },
+        ...(canEditContent
+          ? [
+              { id: 'photos' as AdminTab, label: 'Manage Photos', icon: Upload },
+              { id: 'messages' as AdminTab, label: 'Daily Messages', icon: MessageSquareHeart },
+            ]
+          : []),
+        ...(canCustomizeTheme || isCalendarAdmin
+          ? [{ id: 'design' as AdminTab, label: 'Calendar Design', icon: Palette }]
+          : []),
+        { id: 'gallery', label: 'Calendar Gallery', icon: Images },
+        ...(isCalendarAdmin
+          ? [{ id: 'settings' as AdminTab, label: 'Calendar Settings', icon: Settings }]
+          : []),
+      ]
+    : [];
 
-  const renderNavButton = (item: (typeof NAV_ITEMS)[number]) => {
+  const platformItems: NavItem[] = [
+    ...(isPlatformAdmin
+      ? [
+          {
+            id: 'brand-studio' as AdminTab,
+            label: 'Appearance & Brand Studio',
+            icon: Paintbrush,
+          },
+        ]
+      : []),
+    { id: 'account', label: 'Account Settings', icon: UserCog },
+  ];
+
+  const renderNavButton = (item: NavItem) => {
     const Icon = item.icon;
     const active = activeTab === item.id;
     return (
@@ -125,7 +154,7 @@ export function AdminSidebar({
           onSelectTab(item.id);
           onCloseMobile();
         }}
-        className="w-full min-h-[42px] px-3.5 py-2 text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap"
+        className="w-full min-h-[40px] px-3.5 py-2 text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap"
         style={{
           borderRadius: 'var(--app-btn-radius)',
           backgroundColor: active ? 'var(--app-primary-soft)' : 'transparent',
@@ -144,7 +173,7 @@ export function AdminSidebar({
 
   const sidebarContent = (
     <div
-      className="flex flex-col h-full border-r w-68"
+      className="flex flex-col h-full border-r w-72"
       style={{
         backgroundColor: 'var(--app-surface)',
         borderColor: 'var(--app-border)',
@@ -163,7 +192,7 @@ export function AdminSidebar({
             24 Little Moments
           </p>
           <p className="mt-0.5 text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
-            Parent Studio
+            Personal Studio
           </p>
         </div>
         <button
@@ -177,7 +206,7 @@ export function AdminSidebar({
         </button>
       </div>
 
-      {/* Multi-Calendar Switcher */}
+      {/* Multi-Calendar Switcher + Quick Create */}
       <div
         className="px-3.5 py-3 border-b space-y-2"
         style={{
@@ -193,40 +222,63 @@ export function AdminSidebar({
             Active Calendar
           </span>
           {canCreateCalendar && (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenCreateCalendar();
-                onCloseMobile();
-              }}
-              className="text-[11px] font-medium flex items-center gap-0.5"
-              style={{ color: 'var(--app-primary)' }}
-            >
-              <Plus className="w-3 h-3" />
-              <span>New</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCreateCalendar();
+                  onCloseMobile();
+                }}
+                className="text-[11px] font-medium flex items-center gap-0.5"
+                style={{ color: 'var(--app-primary)' }}
+              >
+                <Plus className="w-3 h-3" />
+                <span>Calendar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCreateMemoryWall();
+                  onCloseMobile();
+                }}
+                className="text-[11px] font-medium flex items-center gap-0.5"
+                style={{ color: 'var(--app-primary)' }}
+              >
+                <ImagePlus className="w-3 h-3" />
+                <span>Wall</span>
+              </button>
+            </div>
           )}
         </div>
-        <select
-          aria-label="Select Advent Calendar"
-          value={selectedCalendarId}
-          onChange={(e) => {
-            onSelectCalendar(e.target.value);
-            onCloseMobile();
-          }}
-          className="app-input w-full min-h-[38px] px-3 py-1.5 text-xs font-medium"
-          style={{ backgroundColor: 'var(--app-surface)' }}
-        >
-          {calendars.length === 0 ? (
-            <option value={selectedCalendarId}>Primary Calendar</option>
-          ) : (
-            calendars.map((c) => (
+        {calendars.length > 0 ? (
+          <select
+            aria-label="Select Advent Calendar"
+            value={selectedCalendarId}
+            onChange={(e) => {
+              onSelectCalendar(e.target.value);
+              onCloseMobile();
+            }}
+            className="app-input w-full min-h-[38px] px-3 py-1.5 text-xs font-medium"
+            style={{ backgroundColor: 'var(--app-surface)' }}
+          >
+            {calendars.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.calendar_title} ({c.calendar_year})
+                {c.calendar_title} ({c.calendar_year}){!c.is_owner ? ' · Shared' : ''}
               </option>
-            ))
-          )}
-        </select>
+            ))}
+          </select>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenCreateCalendar();
+              onCloseMobile();
+            }}
+            className="app-btn-secondary w-full min-h-[38px] px-3 py-1.5 text-xs font-medium"
+          >
+            + Create First Calendar
+          </button>
+        )}
       </div>
 
       {/* Profile Summary Card */}
@@ -260,7 +312,7 @@ export function AdminSidebar({
               className="text-sm font-medium truncate transition-colors"
               style={{ color: 'var(--app-text)' }}
             >
-              {user.full_name || 'Administrator'}
+              {user.full_name || 'Creator'}
             </p>
             <p className="text-xs truncate" style={{ color: 'var(--app-muted)' }}>
               {user.email}
@@ -269,14 +321,14 @@ export function AdminSidebar({
               className="text-[11px] capitalize mt-0.5 font-medium"
               style={{ color: 'var(--app-primary)' }}
             >
-              {user.role.replace('_', ' ')} · Account Settings
+              {isPlatformAdmin ? 'Platform Admin' : 'Personal Workspace'} · Settings
             </p>
           </div>
         </button>
       </div>
 
-      {/* Share Primary CTA (Admins / Owners) */}
-      {isCalendarAdmin && (
+      {/* Share Primary CTA (Calendar Owners) */}
+      {hasSelectedCalendar && isCalendarAdmin && (
         <div className="px-3.5 pt-3.5">
           <button
             type="button"
@@ -287,17 +339,40 @@ export function AdminSidebar({
             className="app-btn-primary w-full min-h-[42px] px-3.5 py-2 text-xs font-medium flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <Share2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Share My Advent Calendar</span>
+            <span>Share Advent Calendar</span>
           </button>
         </div>
       )}
 
       {/* Navigation Links */}
-      <nav className="flex-1 p-3.5 space-y-1 overflow-y-auto">
-        {calendarItems.map(renderNavButton)}
+      <nav className="flex-1 p-3.5 space-y-4 overflow-y-auto">
+        <div className="space-y-1">
+          <p
+            className="px-3.5 pb-1 text-[10px] font-semibold uppercase tracking-wider"
+            style={{ color: 'var(--app-muted)' }}
+          >
+            Workspace
+          </p>
+          {workspaceItems.map(renderNavButton)}
+        </div>
+
+        {calendarStudioItems.length > 0 && (
+          <div
+            className="pt-3 border-t space-y-1"
+            style={{ borderColor: 'var(--app-border)' }}
+          >
+            <p
+              className="px-3.5 pb-1 text-[10px] font-semibold uppercase tracking-wider truncate"
+              style={{ color: 'var(--app-muted)' }}
+            >
+              {activeSummary?.calendar_title || 'Selected Calendar'}
+            </p>
+            {calendarStudioItems.map(renderNavButton)}
+          </div>
+        )}
 
         <div
-          className="pt-3 mt-3 border-t space-y-1"
+          className="pt-3 border-t space-y-1"
           style={{ borderColor: 'var(--app-border)' }}
         >
           <p
@@ -315,26 +390,28 @@ export function AdminSidebar({
         className="p-3.5 border-t space-y-1"
         style={{ borderColor: 'var(--app-border)' }}
       >
-        <button
-          type="button"
-          onClick={() => {
-            onViewCalendar();
-            onCloseMobile();
-          }}
-          className="w-full min-h-[42px] px-3.5 py-2 text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap"
-          style={{
-            borderRadius: 'var(--app-btn-radius)',
-            color: 'var(--app-primary)',
-          }}
-        >
-          <ExternalLink className="w-4 h-4 shrink-0" />
-          <span>Preview Calendar</span>
-        </button>
+        {hasSelectedCalendar && (
+          <button
+            type="button"
+            onClick={() => {
+              onViewCalendar();
+              onCloseMobile();
+            }}
+            className="w-full min-h-[40px] px-3.5 py-2 text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap"
+            style={{
+              borderRadius: 'var(--app-btn-radius)',
+              color: 'var(--app-primary)',
+            }}
+          >
+            <ExternalLink className="w-4 h-4 shrink-0" />
+            <span>Open Calendar Viewer</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={onLogout}
-          className="w-full min-h-[42px] px-3.5 py-2 text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap"
+          className="w-full min-h-[40px] px-3.5 py-2 text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap"
           style={{
             borderRadius: 'var(--app-btn-radius)',
             color: 'var(--app-muted)',

@@ -7,6 +7,8 @@ export type AppRoute =
   | 'home'
   | 'calendar'
   | 'memories'
+  | 'workspace'
+  | 'memory-wall'
   | 'admin'
   | 'login'
   | 'signup'
@@ -35,7 +37,6 @@ export function Header({
   isMusicPlaying,
   onToggleMusic,
   isAuthenticated,
-  userRole,
   onLogout,
   theme,
 }: HeaderProps) {
@@ -46,22 +47,38 @@ export function Header({
     onNavigate(route);
   };
 
-  const canOpenStudio =
-    userRole === 'admin' || userRole === 'parent' || userRole === 'editor';
+  const isWorkspaceActive = activeRoute === 'admin' || activeRoute === 'workspace';
 
+  const hasCustomTheme = Boolean(theme);
   const isDark = Boolean(theme?.custom_design_settings?.isDark);
   const headerStyle = theme?.custom_design_settings?.headerStyle || 'frosted';
-  const titleFont = FONT_FAMILY_MAP[theme?.typography_settings?.titleFont || 'cormorant'];
-  const titleColor = theme?.typography_settings?.titleColor || '#51483F';
-  const subtitleColor = theme?.typography_settings?.subtitleColor || '#7B7065';
-  const accentColor = theme?.typography_settings?.accentColor || '#C4A477';
-  const borderColor = theme?.tile_settings?.borderColor || '#E8DED0';
-  const cardBg = theme?.tile_settings?.cardBg || '#FFFFFF';
-  const buttonRadius = getButtonRadiusPx(theme?.tile_settings?.buttonStyle || 'rounded');
+  const titleFont = hasCustomTheme
+    ? FONT_FAMILY_MAP[theme?.typography_settings?.titleFont || 'cormorant']
+    : 'var(--app-heading-font)';
+  const titleColor = hasCustomTheme
+    ? theme?.typography_settings?.titleColor || '#51483F'
+    : 'var(--app-text)';
+  const subtitleColor = hasCustomTheme
+    ? theme?.typography_settings?.subtitleColor || '#7B7065'
+    : 'var(--app-muted)';
+  const accentColor = hasCustomTheme
+    ? theme?.typography_settings?.accentColor || '#C4A477'
+    : 'var(--app-primary)';
+  const borderColor = hasCustomTheme
+    ? theme?.tile_settings?.borderColor || '#E8DED0'
+    : 'var(--app-border)';
+  const cardBg = hasCustomTheme
+    ? theme?.tile_settings?.cardBg || '#FFFFFF'
+    : 'var(--app-surface)';
+  const buttonRadius = hasCustomTheme
+    ? getButtonRadiusPx(theme?.tile_settings?.buttonStyle || 'rounded')
+    : 'var(--app-btn-radius)';
 
   const headerBg =
     headerStyle === 'minimal'
       ? 'transparent'
+      : !hasCustomTheme
+      ? 'var(--app-surface-tint)'
       : headerStyle === 'solid'
       ? isDark
         ? '#0E1F1A'
@@ -84,7 +101,7 @@ export function Header({
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
-          onClick={() => handleNav('calendar')}
+          onClick={() => handleNav('home')}
           className="text-xl sm:text-2xl font-medium tracking-tight transition-colors whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 rounded"
           style={{
             fontFamily: titleFont,
@@ -98,17 +115,22 @@ export function Header({
         <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
           <button
             type="button"
+            onClick={() => handleNav('home')}
+            className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
+            style={{
+              color: activeRoute === 'home' ? titleColor : subtitleColor,
+              borderColor: activeRoute === 'home' ? accentColor : 'transparent',
+            }}
+          >
+            Home
+          </button>
+          <button
+            type="button"
             onClick={() => handleNav('calendar')}
             className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
             style={{
-              color:
-                activeRoute === 'calendar' || activeRoute === 'home'
-                  ? titleColor
-                  : subtitleColor,
-              borderColor:
-                activeRoute === 'calendar' || activeRoute === 'home'
-                  ? accentColor
-                  : 'transparent',
+              color: activeRoute === 'calendar' ? titleColor : subtitleColor,
+              borderColor: activeRoute === 'calendar' ? accentColor : 'transparent',
             }}
           >
             Advent Calendar
@@ -124,30 +146,31 @@ export function Header({
           >
             Memory Wall
           </button>
-          {canOpenStudio ? (
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
-              style={{
-                color: activeRoute === 'admin' ? titleColor : subtitleColor,
-                borderColor: activeRoute === 'admin' ? accentColor : 'transparent',
-              }}
-            >
-              Parent Studio
-            </button>
-          ) : isAuthenticated ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onLogout?.();
-              }}
-              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent"
-              style={{ color: subtitleColor }}
-            >
-              Sign Out
-            </button>
+          {isAuthenticated ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNav('workspace')}
+                className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
+                style={{
+                  color: isWorkspaceActive ? titleColor : subtitleColor,
+                  borderColor: isWorkspaceActive ? accentColor : 'transparent',
+                }}
+              >
+                My Workspace
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onLogout?.();
+                }}
+                className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent"
+                style={{ color: subtitleColor }}
+              >
+                Sign Out
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -203,25 +226,36 @@ export function Header({
         <div
           className="md:hidden border-t px-4 py-3 flex flex-col gap-1"
           style={{
-            backgroundColor: isDark ? '#0E1F1A' : theme?.background_color || '#FAF8F3',
+            backgroundColor: !hasCustomTheme
+              ? 'var(--app-surface)'
+              : isDark
+              ? '#0E1F1A'
+              : theme?.background_color || '#FAF8F3',
             borderColor,
           }}
         >
           <button
             type="button"
+            onClick={() => handleNav('home')}
+            className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
+            style={{
+              backgroundColor: activeRoute === 'home' ? cardBg : 'transparent',
+              color: activeRoute === 'home' ? titleColor : subtitleColor,
+              border:
+                activeRoute === 'home' ? `1px solid ${borderColor}` : '1px solid transparent',
+            }}
+          >
+            Home
+          </button>
+          <button
+            type="button"
             onClick={() => handleNav('calendar')}
             className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
             style={{
-              backgroundColor:
-                activeRoute === 'calendar' || activeRoute === 'home' ? cardBg : 'transparent',
-              color:
-                activeRoute === 'calendar' || activeRoute === 'home'
-                  ? titleColor
-                  : subtitleColor,
+              backgroundColor: activeRoute === 'calendar' ? cardBg : 'transparent',
+              color: activeRoute === 'calendar' ? titleColor : subtitleColor,
               border:
-                activeRoute === 'calendar' || activeRoute === 'home'
-                  ? `1px solid ${borderColor}`
-                  : '1px solid transparent',
+                activeRoute === 'calendar' ? `1px solid ${borderColor}` : '1px solid transparent',
             }}
           >
             Advent Calendar
@@ -239,32 +273,34 @@ export function Header({
           >
             Memory Wall
           </button>
-          {canOpenStudio ? (
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
-              style={{
-                backgroundColor: activeRoute === 'admin' ? cardBg : 'transparent',
-                color: activeRoute === 'admin' ? titleColor : subtitleColor,
-                border:
-                  activeRoute === 'admin' ? `1px solid ${borderColor}` : '1px solid transparent',
-              }}
-            >
-              Parent Studio
-            </button>
-          ) : isAuthenticated ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onLogout?.();
-              }}
-              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium"
-              style={{ color: subtitleColor }}
-            >
-              Sign Out
-            </button>
+          {isAuthenticated ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNav('workspace')}
+                className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
+                style={{
+                  backgroundColor: isWorkspaceActive ? cardBg : 'transparent',
+                  color: isWorkspaceActive ? titleColor : subtitleColor,
+                  border: isWorkspaceActive
+                    ? `1px solid ${borderColor}`
+                    : '1px solid transparent',
+                }}
+              >
+                My Workspace
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onLogout?.();
+                }}
+                className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium"
+                style={{ color: subtitleColor }}
+              >
+                Sign Out
+              </button>
+            </>
           ) : (
             <button
               type="button"

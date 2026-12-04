@@ -234,7 +234,7 @@ export function LoginPage({
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--app-muted)' }}>
             {needsSetup
-              ? 'Claim this Advent Calendar by setting your private administrator account.'
+              ? 'Initialize the platform by setting up the primary administrator account.'
               : mode === 'forgot'
               ? 'Enter your email address and we will send password reset instructions.'
               : mode === 'reset'

@@ -82,7 +82,7 @@ export function HeroSection({
             className="flex items-center gap-2 text-xs sm:text-sm font-medium tracking-wide"
             style={{ color: accentColor }}
           >
-            <span>Baby&apos;s First Christmas</span>
+            <span>Private Advent Calendar</span>
             <span aria-hidden="true">·</span>
             <span>December {calendarYear}</span>
           </div>
@@ -158,7 +158,7 @@ export function HeroSection({
             {!imgError ? (
               <img
                 src={HERO_IMAGE}
-                alt="Baby's first Christmas cashmere blanket, heirloom wooden rocking horse, and champagne glass ornament"
+                alt="Festive holiday keepsake arrangement with warm wool blanket and champagne ornament"
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
                 className="w-full h-full object-cover"
@@ -185,7 +185,7 @@ export function HeroSection({
                   />
                 </svg>
                 <p className="text-2xl" style={{ fontFamily: titleFont, color: titleColor }}>
-                  Baby&apos;s First Christmas
+                  24 Little Moments
                 </p>
                 <p className="mt-1 text-sm" style={{ color: subtitleColor }}>
                   A keepsake advent calendar for December {calendarYear}

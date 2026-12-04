@@ -4,6 +4,7 @@ import type { CalendarSettings, CalendarThemeConfig, ThemeId } from '../../types
 import { createCalendar } from '../../lib/api';
 import { useToast } from '../ToastContext';
 import { ThemeGalleryGrid } from './ThemeGalleryGrid';
+import { useOverlayBack } from '../../lib/overlayHistory';
 
 interface CreateCalendarModalProps {
   open: boolean;
@@ -19,12 +20,15 @@ export function CreateCalendarModal({
   const { notify } = useToast();
   const [calendarTitle, setCalendarTitle] = useState('');
   const [babyName, setBabyName] = useState('');
+  const [description, setDescription] = useState('');
   const [calendarYear, setCalendarYear] = useState(2026);
   const [startDate, setStartDate] = useState('2026-12-01');
   const [totalDays, setTotalDays] = useState(24);
   const [timezone, setTimezone] = useState('Europe/Bucharest');
   const [selectedThemeId, setSelectedThemeId] = useState<ThemeId>('elegant-christmas');
   const [creating, setCreating] = useState(false);
+
+  useOverlayBack('create-calendar-modal', open, onClose);
 
   if (!open) return null;
 
@@ -40,6 +44,7 @@ export function CreateCalendarModal({
       const res = await createCalendar({
         calendar_title: calendarTitle.trim(),
         baby_name: babyName.trim(),
+        description: description.trim(),
         calendar_year: Number(calendarYear),
         start_date: startDate,
         total_days: Number(totalDays),
@@ -49,6 +54,7 @@ export function CreateCalendarModal({
       notify(`Created "${res.calendar.calendar_title}".`, 'success');
       setCalendarTitle('');
       setBabyName('');
+      setDescription('');
       onCreated(res);
       onClose();
     } catch (err) {
@@ -73,7 +79,7 @@ export function CreateCalendarModal({
         >
           <div>
             <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
-              Multi-Calendar Studio
+              Personal Workspace
             </p>
             <h2
               className="mt-0.5 font-serif-display text-3xl font-medium"
@@ -117,6 +123,19 @@ export function CreateCalendarModal({
                 value={babyName}
                 onChange={(e) => setBabyName(e.target.value)}
                 placeholder="e.g. Leo"
+                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+                Description (Optional)
+              </label>
+              <input
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. 24 daily moments from our baby's first winter"
                 className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
               />
             </div>

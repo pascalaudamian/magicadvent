@@ -14,13 +14,21 @@ import {
   resendFamilyInvitation,
   revokeFamilyInvitation,
 } from '../../lib/api';
-import type { FamilyInvitationRecord, InvitationStatus } from '../../types/calendar';
+import type {
+  CalendarSummary,
+  FamilyInvitationRecord,
+  InvitationStatus,
+  MemoryWallSummary,
+  ResourceType,
+} from '../../types/calendar';
 import { useToast } from '../ToastContext';
 
 interface FamilyInvitationsManagerProps {
-  calendarId: string;
-  calendarTitle: string;
-  babyName: string;
+  calendarId?: string;
+  calendarTitle?: string;
+  babyName?: string;
+  ownedCalendars?: CalendarSummary[];
+  ownedMemoryWalls?: MemoryWallSummary[];
   onChanged?: () => void;
 }
 
@@ -49,14 +57,43 @@ export function FamilyInvitationsManager({
   calendarId,
   calendarTitle,
   babyName,
+  ownedCalendars = [],
+  ownedMemoryWalls = [],
   onChanged,
 }: FamilyInvitationsManagerProps) {
   const { notify, confirm } = useToast();
   const [invitations, setInvitations] = useState<FamilyInvitationRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [targetType, setTargetType] = useState<ResourceType>(() =>
+    calendarId || ownedCalendars.length > 0 || ownedMemoryWalls.length === 0
+      ? 'calendar'
+      : 'memory_wall'
+  );
+  const [targetResourceId, setTargetResourceId] = useState<string>(() => {
+    if (calendarId) return calendarId;
+    if (ownedCalendars.length > 0) return ownedCalendars[0].id;
+    if (ownedMemoryWalls.length > 0) return ownedMemoryWalls[0].id;
+    return '';
+  });
+
+  useEffect(() => {
+    if (targetType === 'calendar') {
+      const exists = ownedCalendars.some((c) => c.id === targetResourceId);
+      if (!exists) {
+        setTargetResourceId(calendarId || ownedCalendars[0]?.id || '');
+      }
+    } else {
+      const exists = ownedMemoryWalls.some((w) => w.id === targetResourceId);
+      if (!exists) {
+        setTargetResourceId(ownedMemoryWalls[0]?.id || '');
+      }
+    }
+  }, [calendarId, ownedCalendars, ownedMemoryWalls, targetResourceId, targetType]);
+
   const [invitedName, setInvitedName] = useState('');
   const [invitedEmail, setInvitedEmail] = useState('');
+  const [invitedRole, setInvitedRole] = useState<'viewer' | 'editor'>('viewer');
   const [expiresInDays, setExpiresInDays] = useState<number>(30);
   const [maxUsesOption, setMaxUsesOption] = useState<string>('10');
   const [creating, setCreating] = useState(false);
@@ -68,10 +105,18 @@ export function FamilyInvitationsManager({
   const [copied, setCopied] = useState(false);
   const [filter, setFilter] = useState<'all' | InvitationStatus>('all');
 
+  const activeCalArg = targetType === 'calendar' ? targetResourceId || calendarId : undefined;
+  const activeWallArg = targetType === 'memory_wall' ? targetResourceId : undefined;
+
   const loadInvitations = async () => {
+    if (!activeCalArg && !activeWallArg) {
+      setInvitations([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const res = await fetchFamilyInvitations(calendarId);
+      const res = await fetchFamilyInvitations(activeCalArg, activeWallArg);
       setInvitations(res.invitations);
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -82,10 +127,14 @@ export function FamilyInvitationsManager({
 
   useEffect(() => {
     void loadInvitations();
-  }, [calendarId]);
+  }, [activeCalArg, activeWallArg]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeCalArg && !activeWallArg) {
+      notify('Please select or create a Calendar or Memory Wall first.', 'error');
+      return;
+    }
     setCreating(true);
     setCopied(false);
     try {
@@ -97,8 +146,11 @@ export function FamilyInvitationsManager({
           invited_email: invitedEmail.trim(),
           expires_in_days: expiresInDays > 0 ? expiresInDays : null,
           max_uses: maxUsesValue,
+          resource_type: targetType,
+          invited_role: invitedRole,
         },
-        calendarId
+        activeCalArg,
+        activeWallArg
       );
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setLatestUrl(url);
@@ -118,7 +170,7 @@ export function FamilyInvitationsManager({
 
   const handleResend = async (inv: FamilyInvitationRecord) => {
     try {
-      const res = await resendFamilyInvitation(inv.id, calendarId);
+      const res = await resendFamilyInvitation(inv.id, activeCalArg, activeWallArg);
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setLatestUrl(url);
       setLatestRecipient(res.invitation.invited_name);
@@ -141,7 +193,7 @@ export function FamilyInvitationsManager({
       return;
     }
     try {
-      const res = await resendFamilyInvitation(inv.id, calendarId);
+      const res = await resendFamilyInvitation(inv.id, activeCalArg, activeWallArg);
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setLatestUrl(url);
       setLatestRecipient(res.invitation.invited_name);
@@ -167,7 +219,7 @@ export function FamilyInvitationsManager({
     if (!ok) return;
 
     try {
-      await revokeFamilyInvitation(inv.id, calendarId);
+      await revokeFamilyInvitation(inv.id, activeCalArg, activeWallArg);
       setInvitations((prev) =>
         prev.map((x) =>
           x.id === inv.id ? { ...x, status: 'revoked', revoked_at: new Date().toISOString() } : x
@@ -185,12 +237,20 @@ export function FamilyInvitationsManager({
     }
   };
 
-  const titleDisplay = babyName
-    ? `${calendarTitle} – ${babyName}'s First Christmas`
-    : `${calendarTitle} – Baby's First Christmas`;
+  const selectedWall = ownedMemoryWalls.find((w) => w.id === activeWallArg);
+  const selectedCal = ownedCalendars.find((c) => c.id === activeCalArg);
+  const resolvedCalTitle = selectedCal?.calendar_title || calendarTitle || '24 Little Moments';
+  const resolvedBabyName = selectedCal?.baby_name ?? babyName ?? '';
+
+  const titleDisplay =
+    targetType === 'memory_wall'
+      ? `${selectedWall?.title || 'Memory Wall'}`
+      : resolvedBabyName
+      ? `${resolvedCalTitle} – ${resolvedBabyName}'s First Christmas`
+      : `${resolvedCalTitle} – Baby's First Christmas`;
 
   const shareText = latestUrl
-    ? `You're invited to discover ${titleDisplay}! A little surprise and a beautiful memory are waiting for you every day. Open your personal invitation here: ${latestUrl}`
+    ? `You're invited to discover ${titleDisplay}! Open your personal invitation here: ${latestUrl}`
     : '';
 
   const filtered =
@@ -206,16 +266,56 @@ export function FamilyInvitationsManager({
           className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium"
           style={{ color: 'var(--app-text)' }}
         >
-          Invite Your Family
+          Invite Your Family &amp; Collaborators
         </h1>
         <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
-          Generate cryptographically secure invitation links, set expiration windows or unlimited access, and revoke links anytime.
+          Generate cryptographically secure invitation links for any of your Advent Calendars or Memory Walls, assign Viewer or Editor roles, and revoke links anytime.
         </p>
       </div>
 
       {/* Create Invitation Form */}
       <form onSubmit={handleGenerate} className="app-card p-5 sm:p-6 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {(ownedCalendars.length > 0 || ownedMemoryWalls.length > 0) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pb-2 border-b" style={{ borderColor: 'var(--app-border)' }}>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+                Resource Type
+              </label>
+              <select
+                value={targetType}
+                onChange={(e) => setTargetType(e.target.value as ResourceType)}
+                className="app-input w-full min-h-[42px] px-3.5 py-2 text-sm"
+              >
+                {ownedCalendars.length > 0 && <option value="calendar">Advent Calendar</option>}
+                {ownedMemoryWalls.length > 0 && <option value="memory_wall">Memory Wall</option>}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+                Target {targetType === 'calendar' ? 'Advent Calendar' : 'Memory Wall'}
+              </label>
+              <select
+                value={targetResourceId}
+                onChange={(e) => setTargetResourceId(e.target.value)}
+                className="app-input w-full min-h-[42px] px-3.5 py-2 text-sm"
+              >
+                {targetType === 'calendar'
+                  ? ownedCalendars.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.calendar_title} ({c.calendar_year})
+                      </option>
+                    ))
+                  : ownedMemoryWalls.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.title}
+                      </option>
+                    ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           <div>
             <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
               Recipient Name (Optional)
@@ -240,6 +340,20 @@ export function FamilyInvitationsManager({
               placeholder="clara@family.com"
               className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              Invited Role
+            </label>
+            <select
+              value={invitedRole}
+              onChange={(e) => setInvitedRole(e.target.value as 'viewer' | 'editor')}
+              className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+            >
+              <option value="viewer">Viewer (Read Only)</option>
+              <option value="editor">Editor (Can Upload &amp; Edit)</option>
+            </select>
           </div>
 
           <div>

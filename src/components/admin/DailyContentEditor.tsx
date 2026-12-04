@@ -16,7 +16,33 @@ interface DailyContentEditorProps {
   onSaved: (updated: CalendarDayAdmin) => void;
 }
 
-const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ACCEPTED_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/heic',
+  'image/heic-sequence',
+  'image/heif',
+  'image/heif-sequence',
+  'image/gif',
+  'image/bmp',
+  'image/x-ms-bmp',
+  'image/tiff',
+  'image/tif',
+];
+const ACCEPTED_EXTENSION_RE = /\.(jpe?g|png|webp|avif|heic|heif|gif|bmp|tiff?)$/i;
+const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
+
+function isSupportedImageFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime && ACCEPTED_TYPES.includes(mime)) return true;
+  if ((!mime || mime === 'application/octet-stream') && ACCEPTED_EXTENSION_RE.test(file.name)) {
+    return true;
+  }
+  return false;
+}
 
 export function DailyContentEditor({
   calendarId,
@@ -42,12 +68,15 @@ export function DailyContentEditor({
 
   const handleFileSelected = (file: File | undefined) => {
     if (!file) return;
-    if (!ACCEPTED_TYPES.includes(file.type)) {
-      notify('Please select a JPG, JPEG, PNG, or WEBP photograph.', 'error');
+    if (!isSupportedImageFile(file)) {
+      notify(
+        'Please select a JPG, PNG, WEBP, AVIF, HEIC, HEIF, GIF, BMP, or TIFF photograph.',
+        'error'
+      );
       return;
     }
-    if (file.size > 15 * 1024 * 1024) {
-      notify('File size exceeds the 15 MB limit.', 'error');
+    if (file.size > MAX_PHOTO_BYTES) {
+      notify('File size exceeds the 20 MB limit.', 'error');
       return;
     }
     if (localPreview) URL.revokeObjectURL(localPreview);
@@ -296,7 +325,7 @@ export function DailyContentEditor({
                     Drag &amp; drop baby photograph here
                   </p>
                   <p className="mt-1 text-xs" style={{ color: 'var(--app-muted)' }}>
-                    JPG, JPEG, PNG, or WEBP up to 15 MB
+                    JPG, PNG, WEBP, AVIF, HEIC, GIF, BMP, or TIFF up to 20 MB
                   </p>
                 </div>
               )}
@@ -326,7 +355,7 @@ export function DailyContentEditor({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif,image/bmp,image/tiff,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.gif,.bmp,.tif,.tiff"
               onChange={(e) => handleFileSelected(e.target.files?.[0])}
               className="hidden"
             />

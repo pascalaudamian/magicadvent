@@ -598,7 +598,7 @@ export function DesignThemesPanel({
                     <input
                       ref={desktopInputRef}
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif,image/bmp,image/tiff,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.gif,.bmp,.tif,.tiff"
                       onChange={(e) => {
                         void handleUploadImage(e.target.files?.[0], 'desktop');
                         e.target.value = '';
@@ -683,7 +683,7 @@ export function DesignThemesPanel({
                     <input
                       ref={mobileInputRef}
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif,image/bmp,image/tiff,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.gif,.bmp,.tif,.tiff"
                       onChange={(e) => {
                         void handleUploadImage(e.target.files?.[0], 'mobile');
                         e.target.value = '';

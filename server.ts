@@ -81,6 +81,8 @@ async function startServer(): Promise<void> {
           res.status(500).send('Application bundle missing. Run npm run build first.');
           return;
         }
+        res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         res.sendFile(indexFile);
       });
     }

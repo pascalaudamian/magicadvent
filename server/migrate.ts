@@ -7,6 +7,10 @@ function resolvePostgresConnectionString(): string | null {
     process.env.ADVENT_POSTGRES_URL_NON_POOLING,
     process.env.ADVENT_POSTGRES_URL,
     process.env.ADVENT_POSTGRES_PRISMA_URL,
+    process.env.POSTGRES_URL_NON_POOLING,
+    process.env.POSTGRES_URL,
+    process.env.POSTGRES_PRISMA_URL,
+    process.env.SUPABASE_DB_URL,
     process.env.DATABASE_URL,
   ];
   for (const c of candidates) {
@@ -48,6 +52,12 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       global_appearance_hist_tbl: string | null;
       max_uses_nullable: string | null;
       accept_atomic_fn: string | null;
+      memory_walls_tbl: string | null;
+      memory_wall_entries_tbl: string | null;
+      memory_wall_members_tbl: string | null;
+      calendar_owner_user_col: string | null;
+      day_variants_col: string | null;
+      accept_fn_def: string | null;
     }>(`
       SELECT
         to_regclass('public.calendars')::text AS calendars_tbl,
@@ -65,7 +75,32 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
             AND c.table_name = 'family_invitations'
             AND c.column_name = 'max_uses'
         ) AS max_uses_nullable,
-        to_regprocedure('public.accept_family_invitation_atomic(text,uuid,text,text,text)')::text AS accept_atomic_fn
+        to_regprocedure('public.accept_family_invitation_atomic(text,uuid,text,text,text)')::text AS accept_atomic_fn,
+        to_regclass('public.memory_walls')::text AS memory_walls_tbl,
+        to_regclass('public.memory_wall_entries')::text AS memory_wall_entries_tbl,
+        to_regclass('public.memory_wall_members')::text AS memory_wall_members_tbl,
+        (
+          SELECT c.column_name
+          FROM information_schema.columns c
+          WHERE c.table_schema = 'public'
+            AND c.table_name = 'calendars'
+            AND c.column_name = 'owner_user_id'
+        ) AS calendar_owner_user_col,
+        (
+          SELECT c.column_name
+          FROM information_schema.columns c
+          WHERE c.table_schema = 'public'
+            AND c.table_name = 'calendar_days'
+            AND c.column_name = 'image_variants'
+        ) AS day_variants_col,
+        (
+          SELECT pg_get_functiondef(p.oid)
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public'
+            AND p.proname = 'accept_family_invitation_atomic'
+          LIMIT 1
+        ) AS accept_fn_def
     `);
 
     const row = check.rows[0];
@@ -112,6 +147,21 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       }
     }
 
+    if (!row?.day_variants_col) {
+      const m006Variants = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '006_responsive_images_and_variants.sql'
+      );
+      if (fs.existsSync(m006Variants)) {
+        const sql = fs.readFileSync(m006Variants, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase responsive image variants migration (006) applied.');
+      }
+    }
+
     if (!row?.global_appearance_tbl || !row?.global_appearance_hist_tbl) {
       const m007 = path.resolve(
         process.cwd(),
@@ -139,6 +189,126 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
         await client.query(sql);
         await client.query(`NOTIFY pgrst, 'reload schema';`);
         console.log('Supabase unlimited invitations & atomic accept migration (008) applied.');
+      }
+    }
+
+    if (
+      !row?.memory_walls_tbl ||
+      !row?.memory_wall_entries_tbl ||
+      !row?.memory_wall_members_tbl ||
+      !row?.calendar_owner_user_col
+    ) {
+      const m009 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '009_multi_tenant_workspaces_and_memory_walls.sql'
+      );
+      if (fs.existsSync(m009)) {
+        const sql = fs.readFileSync(m009, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase multi-tenant workspaces & memory walls migration (009) applied.');
+      }
+    }
+
+    if (!row?.accept_fn_def || !row.accept_fn_def.includes('invited_role')) {
+      const m010 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '010_audit_rpc_and_storage_fixes.sql'
+      );
+      if (fs.existsSync(m010)) {
+        const sql = fs.readFileSync(m010, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase audit RPC & storage migration (010) applied.');
+      }
+    }
+
+    // Migration 011: Non-destructive backfill & preservation of legacy calendars, settings, zero-day grids & invites
+    const legacyCheck = await client.query<{
+      missing_settings_cnt: string;
+      missing_days_cals_cnt: string;
+      unmigrated_invites_cnt: string;
+    }>(`
+      SELECT
+        (
+          SELECT CASE
+            WHEN to_regclass('public.calendars') IS NULL OR to_regclass('public.calendar_settings') IS NULL THEN '0'
+            ELSE (
+              SELECT COUNT(*)::text
+              FROM public.calendars c
+              WHERE NOT EXISTS (
+                SELECT 1 FROM public.calendar_settings cs WHERE cs.calendar_id = c.id
+              )
+            )
+          END
+        ) AS missing_settings_cnt,
+        (
+          SELECT CASE
+            WHEN to_regclass('public.calendars') IS NULL OR to_regclass('public.calendar_days') IS NULL THEN '0'
+            ELSE (
+              SELECT COUNT(*)::text
+              FROM public.calendars c
+              WHERE NOT EXISTS (
+                SELECT 1 FROM public.calendar_days cd WHERE cd.calendar_id = c.id
+              )
+            )
+          END
+        ) AS missing_days_cals_cnt,
+        (
+          SELECT CASE
+            WHEN to_regclass('public.invitation_links') IS NULL OR to_regclass('public.family_invitations') IS NULL THEN '0'
+            ELSE (
+              SELECT COUNT(*)::text
+              FROM public.invitation_links il
+              WHERE NOT EXISTS (
+                SELECT 1 FROM public.family_invitations fi WHERE fi.token_hash = il.token_hash
+              )
+            )
+          END
+        ) AS unmigrated_invites_cnt
+    `);
+    const leg = legacyCheck.rows[0];
+    if (
+      Number(leg?.missing_settings_cnt || 0) > 0 ||
+      Number(leg?.missing_days_cals_cnt || 0) > 0 ||
+      Number(leg?.unmigrated_invites_cnt || 0) > 0
+    ) {
+      const m011 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '011_preserve_legacy_calendars.sql'
+      );
+      if (fs.existsSync(m011)) {
+        const sql = fs.readFileSync(m011, 'utf8');
+        await client.query(sql);
+        console.log('Supabase legacy calendar preservation migration (011) applied.');
+      }
+    }
+
+    // Migration 012: Strict privacy RLS & revoke anon SELECT on public_calendar_view
+    const privCheck = await client.query<{ anon_view_priv: boolean }>(`
+      SELECT CASE
+        WHEN to_regclass('public.public_calendar_view') IS NOT NULL
+        THEN has_table_privilege('anon', 'public.public_calendar_view', 'SELECT')
+        ELSE FALSE
+      END AS anon_view_priv
+    `);
+    if (privCheck.rows[0]?.anon_view_priv) {
+      const m012 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '012_strict_privacy_rls_and_views.sql'
+      );
+      if (fs.existsSync(m012)) {
+        const sql = fs.readFileSync(m012, 'utf8');
+        await client.query(sql);
+        console.log('Supabase strict privacy RLS migration (012) applied.');
       }
     }
   } catch (err) {

@@ -12,7 +12,7 @@ import type {
   PublicCalendarDay,
   PublicCalendarResponse,
   UserProfile,
-  UserRole,
+  WorkspaceOverviewResponse,
 } from './types/calendar';
 import {
   deleteAdminDayPhoto,
@@ -20,6 +20,7 @@ import {
   fetchAuthStatus,
   fetchCalendars,
   fetchPublicCalendar,
+  fetchWorkspaceOverview,
   logoutAdmin,
   resetAdminDay,
   setAdminToken,
@@ -30,11 +31,11 @@ import { ensureSupabaseClient, getSupabaseClient } from './lib/supabase';
 import { musicBox } from './lib/audio';
 import {
   FONT_FAMILY_MAP,
-  THEME_PRESETS,
   buildDefaultThemeConfig,
   mergeThemeConfig,
 } from './lib/themes';
 import { ToastProvider, useToast } from './components/ToastContext';
+import { OverlayHistoryProvider, useOverlayHistoryNavigation } from './lib/overlayHistory';
 import { GlobalAppearanceProvider } from './components/GlobalAppearanceContext';
 import { ThemeBackgroundLayer } from './components/ThemeBackgroundLayer';
 import { ThemeEffectsCanvas } from './components/ThemeEffectsCanvas';
@@ -44,12 +45,12 @@ import { AdventCalendar } from './components/AdventCalendar';
 import { PhotoModal } from './components/PhotoModal';
 import { PhotoGallery } from './components/PhotoGallery';
 import { FamilyAccessGate } from './components/FamilyAccessGate';
+import { PlatformLandingPage } from './components/PlatformLandingPage';
 import { LoginPage, type AuthPageMode } from './components/LoginPage';
 import { SignUpPage } from './components/SignUpPage';
 import { InvitationLandingPage } from './components/InvitationLandingPage';
 import { AccessDeniedPage } from './components/AccessDeniedPage';
 import { AdminSidebar, type AdminTab } from './components/admin/AdminSidebar';
-import { AdminDashboard } from './components/admin/AdminDashboard';
 import { CalendarManager } from './components/admin/CalendarManager';
 import { DailyContentEditor } from './components/admin/DailyContentEditor';
 import { PhotoUploader } from './components/admin/PhotoUploader';
@@ -63,10 +64,17 @@ import { FamilyMembersManager } from './components/admin/FamilyMembersManager';
 import { AccountSettingsPanel } from './components/admin/AccountSettingsPanel';
 import { ShareCalendarModal } from './components/admin/ShareCalendarModal';
 import { CreateCalendarModal } from './components/admin/CreateCalendarModal';
+import { CreateMemoryWallModal } from './components/workspace/CreateMemoryWallModal';
+import { WorkspaceOverview } from './components/workspace/WorkspaceOverview';
+import { WorkspaceResourcesView } from './components/workspace/WorkspaceResourcesView';
+import { MemoryWallStudio, type MemoryWallStudioSection } from './components/workspace/MemoryWallStudio';
+import { MemoryWallViewerPage } from './components/workspace/MemoryWallViewerPage';
 
 const OPENED_STORAGE_KEY = 'lm_opened_doors_v1';
 const CALENDAR_STORAGE_KEY = 'lm_selected_calendar_id';
+const LAST_USER_STORAGE_KEY = 'lm_last_auth_user_id';
 const PENDING_INVITE_STORAGE_KEY = 'lm_pending_invite_token';
+const DEFAULT_DOCUMENT_TITLE = '24 Little Moments – Family Advent Calendars & Memory Walls';
 
 function getStoredPendingInviteToken(): string | null {
   try {
@@ -93,11 +101,17 @@ interface ParsedLocation {
   route: AppRoute;
   adminTab: AdminTab;
   inviteToken: string | null;
+  memoryWallId: string | null;
 }
 
 const ADMIN_PATH_TO_TAB: Record<string, AdminTab> = {
   '': 'overview',
   overview: 'overview',
+  'my-calendars': 'my-calendars',
+  'my-memory-walls': 'my-memory-walls',
+  shared: 'shared',
+  'memory-wall': 'memory-wall-studio',
+  'memory-wall-studio': 'memory-wall-studio',
   calendar: 'calendar',
   photos: 'photos',
   messages: 'messages',
@@ -112,10 +126,6 @@ const ADMIN_PATH_TO_TAB: Record<string, AdminTab> = {
   account: 'account',
 };
 
-function canAccessStudio(role?: UserRole | null): boolean {
-  return role === 'admin' || role === 'parent' || role === 'editor';
-}
-
 function getInitialCalendarId(): string {
   try {
     const urlCal = new URLSearchParams(window.location.search).get('calendarId');
@@ -129,16 +139,16 @@ function getInitialCalendarId(): string {
 function parseRoute(pathname: string): ParsedLocation {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/login') {
-    return { route: 'login', adminTab: 'overview', inviteToken: null };
+    return { route: 'login', adminTab: 'overview', inviteToken: null, memoryWallId: null };
   }
   if (clean === '/signup') {
-    return { route: 'signup', adminTab: 'overview', inviteToken: null };
+    return { route: 'signup', adminTab: 'overview', inviteToken: null, memoryWallId: null };
   }
   if (clean === '/forgot-password') {
-    return { route: 'forgot-password', adminTab: 'overview', inviteToken: null };
+    return { route: 'forgot-password', adminTab: 'overview', inviteToken: null, memoryWallId: null };
   }
   if (clean === '/reset-password') {
-    return { route: 'reset-password', adminTab: 'overview', inviteToken: null };
+    return { route: 'reset-password', adminTab: 'overview', inviteToken: null, memoryWallId: null };
   }
   if (clean.startsWith('/invite/')) {
     const tokenPart = clean.slice('/invite/'.length).split('/')[0] || '';
@@ -146,31 +156,60 @@ function parseRoute(pathname: string): ParsedLocation {
       route: 'invite',
       adminTab: 'overview',
       inviteToken: tokenPart ? decodeURIComponent(tokenPart) : null,
+      memoryWallId: null,
     };
   }
-  if (clean === '/admin' || clean.startsWith('/admin/')) {
-    const sub = clean.slice('/admin'.length).replace(/^\/+/, '').split('/')[0] || '';
+  if (clean.startsWith('/memory-wall/')) {
+    const wallPart = clean.slice('/memory-wall/'.length).split('/')[0] || '';
+    return {
+      route: 'memory-wall',
+      adminTab: 'overview',
+      inviteToken: null,
+      memoryWallId: wallPart ? decodeURIComponent(wallPart) : null,
+    };
+  }
+  if (clean === '/workspace' || clean.startsWith('/workspace/')) {
+    const parts = clean.slice('/workspace'.length).replace(/^\/+/, '').split('/').filter(Boolean);
+    const sub = parts[0] || '';
     const tab = ADMIN_PATH_TO_TAB[sub] || 'overview';
-    return { route: 'admin', adminTab: tab, inviteToken: null };
+    const memoryWallId =
+      (sub === 'memory-wall' || sub === 'memory-wall-studio') && parts[1]
+        ? decodeURIComponent(parts[1])
+        : null;
+    return { route: 'workspace', adminTab: tab, inviteToken: null, memoryWallId };
+  }
+  if (clean === '/admin' || clean.startsWith('/admin/')) {
+    const parts = clean.slice('/admin'.length).replace(/^\/+/, '').split('/').filter(Boolean);
+    const sub = parts[0] || '';
+    const tab = ADMIN_PATH_TO_TAB[sub] || 'overview';
+    const memoryWallId =
+      (sub === 'memory-wall' || sub === 'memory-wall-studio') && parts[1]
+        ? decodeURIComponent(parts[1])
+        : null;
+    return { route: 'admin', adminTab: tab, inviteToken: null, memoryWallId };
   }
   if (clean === '/memories' || clean.startsWith('/memories/') || clean === '/gallery') {
-    return { route: 'memories', adminTab: 'overview', inviteToken: null };
+    return { route: 'memories', adminTab: 'overview', inviteToken: null, memoryWallId: null };
   }
   if (clean === '/calendar' || clean.startsWith('/calendar/')) {
-    return { route: 'calendar', adminTab: 'overview', inviteToken: null };
+    return { route: 'calendar', adminTab: 'overview', inviteToken: null, memoryWallId: null };
   }
-  return { route: 'home', adminTab: 'overview', inviteToken: null };
+  return { route: 'home', adminTab: 'overview', inviteToken: null, memoryWallId: null };
 }
 
 function buildPathForRoute(
   route: AppRoute,
   adminTab: AdminTab = 'overview',
   calendarId?: string,
-  inviteToken?: string | null
+  inviteToken?: string | null,
+  memoryWallId?: string | null
 ): string {
   let base = '/';
   if (route === 'invite' && inviteToken && inviteToken.trim()) {
     return `/invite/${encodeURIComponent(inviteToken.trim())}`;
+  }
+  if (route === 'memory-wall' && memoryWallId && memoryWallId.trim()) {
+    return `/memory-wall/${encodeURIComponent(memoryWallId.trim())}`;
   }
   if (route === 'login') base = '/login';
   else if (route === 'signup') base = '/signup';
@@ -178,8 +217,13 @@ function buildPathForRoute(
   else if (route === 'reset-password') base = '/reset-password';
   else if (route === 'memories') base = '/memories';
   else if (route === 'calendar') base = '/calendar';
-  else if (route === 'admin') {
-    base = adminTab === 'overview' ? '/admin' : `/admin/${adminTab}`;
+  else if (route === 'workspace' || route === 'admin') {
+    const prefix = route === 'workspace' ? '/workspace' : '/admin';
+    if (adminTab === 'memory-wall-studio' && memoryWallId) {
+      base = `${prefix}/memory-wall/${encodeURIComponent(memoryWallId)}`;
+    } else {
+      base = adminTab === 'overview' ? prefix : `${prefix}/${adminTab}`;
+    }
   }
 
   const isAuthRoute =
@@ -195,7 +239,10 @@ function buildPathForRoute(
   const preserveCal =
     calendarId &&
     calendarId.trim().length > 0 &&
-    (route === 'home' || route === 'calendar' || route === 'memories' || route === 'admin');
+    (route === 'calendar' ||
+      route === 'memories' ||
+      route === 'admin' ||
+      route === 'workspace');
 
   if (preserveCal) {
     return `${base}?calendarId=${encodeURIComponent(calendarId.trim())}`;
@@ -205,11 +252,17 @@ function buildPathForRoute(
 
 function AppContent() {
   const { notify, confirm } = useToast();
+  const { pushRouteHistory, setRoutePopStateHandler } = useOverlayHistoryNavigation();
 
   const initialLoc = useMemo(() => parseRoute(window.location.pathname), []);
   const [route, setRoute] = useState<AppRoute>(initialLoc.route);
   const [adminTab, setAdminTab] = useState<AdminTab>(initialLoc.adminTab);
   const [inviteToken, setInviteToken] = useState<string | null>(initialLoc.inviteToken);
+  const [selectedMemoryWallId, setSelectedMemoryWallId] = useState<string | null>(
+    initialLoc.memoryWallId
+  );
+  const [memoryWallStudioSection, setMemoryWallStudioSection] =
+    useState<MemoryWallStudioSection>('entries');
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const fromQuery = params.get('inviteToken') || params.get('invite');
@@ -239,7 +292,7 @@ function AppContent() {
     }
   });
 
-  // Auth, Multi-Calendar & Admin state
+  // Auth, Workspace, Multi-Calendar & Admin state
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -247,6 +300,8 @@ function AppContent() {
   const [adminMobileOpen, setAdminMobileOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [createCalendarModalOpen, setCreateCalendarModalOpen] = useState(false);
+  const [createMemoryWallModalOpen, setCreateMemoryWallModalOpen] = useState(false);
+  const [workspaceData, setWorkspaceData] = useState<WorkspaceOverviewResponse | null>(null);
   const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
   const [adminStats, setAdminStats] = useState<DashboardStats | null>(null);
   const [adminSettings, setAdminSettings] = useState<CalendarSettings | null>(null);
@@ -297,12 +352,15 @@ function AppContent() {
       nextRoute: AppRoute,
       nextAdminTab: AdminTab = 'overview',
       calendarIdOverride?: string,
-      inviteTokenOverride?: string | null
+      inviteTokenOverride?: string | null,
+      memoryWallIdOverride?: string | null
     ) => {
+      const isStudioRoute = route === 'admin' || route === 'workspace';
+      const isNextStudioRoute = nextRoute === 'admin' || nextRoute === 'workspace';
       if (
-        route === 'admin' &&
+        isStudioRoute &&
         adminTab === 'design' &&
-        (nextRoute !== 'admin' || nextAdminTab !== 'design')
+        (!isNextStudioRoute || nextAdminTab !== 'design')
       ) {
         const proceed = await confirmDiscardDesignIfDirty();
         if (!proceed) return;
@@ -312,19 +370,31 @@ function AppContent() {
         calendarIdOverride !== undefined ? calendarIdOverride : selectedCalendarId;
       const effectiveInvite =
         inviteTokenOverride !== undefined ? inviteTokenOverride : pendingInviteToken;
+      const effectiveWall =
+        memoryWallIdOverride !== undefined ? memoryWallIdOverride : selectedMemoryWallId;
+
       if (nextRoute === 'invite' && effectiveInvite) {
         setInviteToken(effectiveInvite);
         savePendingInvite(effectiveInvite);
       }
+      if (memoryWallIdOverride !== undefined) {
+        setSelectedMemoryWallId(memoryWallIdOverride);
+      }
       setRoute(nextRoute);
-      if (nextRoute === 'admin') {
+      if (isNextStudioRoute) {
         setAdminTab(nextAdminTab);
         setEditingDay(null);
       }
-      const targetPath = buildPathForRoute(nextRoute, nextAdminTab, calForUrl, effectiveInvite);
+      const targetPath = buildPathForRoute(
+        nextRoute,
+        nextAdminTab,
+        calForUrl,
+        effectiveInvite,
+        effectiveWall
+      );
       const currentFull = `${window.location.pathname}${window.location.search}`;
       if (currentFull !== targetPath) {
-        window.history.pushState({}, '', targetPath);
+        pushRouteHistory(targetPath);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -332,27 +402,46 @@ function AppContent() {
       adminTab,
       confirmDiscardDesignIfDirty,
       pendingInviteToken,
+      pushRouteHistory,
       route,
       savePendingInvite,
       selectedCalendarId,
+      selectedMemoryWallId,
     ]
   );
 
   const selectAdminTab = useCallback(
-    async (tab: AdminTab) => {
+    async (tab: AdminTab, wallIdOverride?: string | null) => {
       if (adminTab === 'design' && tab !== 'design') {
         const proceed = await confirmDiscardDesignIfDirty();
         if (!proceed) return;
       }
+      if (wallIdOverride !== undefined) {
+        setSelectedMemoryWallId(wallIdOverride);
+      }
       setEditingDay(null);
       setAdminTab(tab);
-      const targetPath = buildPathForRoute('admin', tab, selectedCalendarId);
+      const studioRoute: AppRoute = route === 'admin' ? 'admin' : 'workspace';
+      const targetPath = buildPathForRoute(
+        studioRoute,
+        tab,
+        selectedCalendarId,
+        null,
+        wallIdOverride !== undefined ? wallIdOverride : selectedMemoryWallId
+      );
       const currentFull = `${window.location.pathname}${window.location.search}`;
       if (currentFull !== targetPath) {
-        window.history.pushState({}, '', targetPath);
+        pushRouteHistory(targetPath);
       }
     },
-    [adminTab, confirmDiscardDesignIfDirty, selectedCalendarId]
+    [
+      adminTab,
+      confirmDiscardDesignIfDirty,
+      pushRouteHistory,
+      route,
+      selectedCalendarId,
+      selectedMemoryWallId,
+    ]
   );
 
   useEffect(() => {
@@ -364,6 +453,7 @@ function AppContent() {
       setRoute(parsed.route);
       setAdminTab(parsed.adminTab);
       setInviteToken(parsed.inviteToken);
+      setSelectedMemoryWallId(parsed.memoryWallId);
       if (parsed.inviteToken || queryInvite) {
         savePendingInvite(parsed.inviteToken || queryInvite);
       }
@@ -371,9 +461,9 @@ function AppContent() {
         persistSelectedCalendarId(urlCal);
       }
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [persistSelectedCalendarId, savePendingInvite]);
+    setRoutePopStateHandler(onPopState);
+    return () => setRoutePopStateHandler(null);
+  }, [persistSelectedCalendarId, savePendingInvite, setRoutePopStateHandler]);
 
   const loadPublic = useCallback(
     async (calendarIdOverride?: string) => {
@@ -384,9 +474,20 @@ function AppContent() {
       setPublicLoading(true);
       setPublicError(null);
       try {
-        const data = await fetchPublicCalendar(calId);
+        let data: PublicCalendarResponse;
+        try {
+          data = await fetchPublicCalendar(calId);
+        } catch (err) {
+          const msg = (err as Error).message || '';
+          if (calendarIdOverride === undefined && selectedCalendarId && msg === 'Calendar not found.') {
+            persistSelectedCalendarId('');
+            data = await fetchPublicCalendar(undefined);
+          } else {
+            throw err;
+          }
+        }
         setPublicData(data);
-        if (!selectedCalendarId && data.calendar?.id) {
+        if (!data.requires_access && !selectedCalendarId && data.calendar?.id) {
           persistSelectedCalendarId(data.calendar.id);
         }
       } catch (err) {
@@ -398,6 +499,19 @@ function AppContent() {
     [persistSelectedCalendarId, selectedCalendarId]
   );
 
+  const loadWorkspaceOnly = useCallback(async () => {
+    try {
+      const [ws, listRes] = await Promise.all([
+        fetchWorkspaceOverview(),
+        fetchCalendars().catch(() => ({ calendars: [] as CalendarSummary[] })),
+      ]);
+      setWorkspaceData(ws);
+      setCalendars(listRes.calendars || []);
+    } catch {
+      // Ignore silent workspace refresh failures when unauthenticated
+    }
+  }, []);
+
   const loadAdminOverview = useCallback(
     async (calendarIdOverride?: string) => {
       const calId =
@@ -405,10 +519,36 @@ function AppContent() {
           ? calendarIdOverride || undefined
           : selectedCalendarId || undefined;
       try {
-        const [overview, listRes] = await Promise.all([
-          fetchAdminOverview(calId),
+        const [overviewResult, listRes, ws] = await Promise.all([
+          fetchAdminOverview(calId).catch(async (err) => {
+            if (calendarIdOverride === undefined && selectedCalendarId) {
+              persistSelectedCalendarId('');
+              return fetchAdminOverview(undefined);
+            }
+            throw err;
+          }),
           fetchCalendars().catch(() => ({ calendars: [] as CalendarSummary[] })),
+          fetchWorkspaceOverview().catch(() => null),
         ]);
+        const overview = overviewResult;
+        if (ws) {
+          setWorkspaceData(ws);
+        }
+        setCalendars(listRes.calendars || []);
+
+        if (overview.noCalendar || !overview.settings) {
+          setAdminStats(null);
+          setAdminSettings(null);
+          setAdminDays([]);
+          setAdminTheme(null);
+          setAdminActivity(overview.recentActivity || []);
+          setAdminServerToday(overview.serverToday);
+          if (selectedCalendarId && (!listRes.calendars || !listRes.calendars.some((c) => c.id === selectedCalendarId))) {
+            persistSelectedCalendarId(listRes.calendars?.[0]?.id || '');
+          }
+          return;
+        }
+
         setAdminStats(overview.stats);
         setAdminSettings(overview.settings);
         setAdminDays(overview.days);
@@ -420,7 +560,6 @@ function AppContent() {
         );
         setAdminCanCustomizeTheme(overview.canCustomizeTheme ?? true);
         setAdminServerToday(overview.serverToday);
-        setCalendars(listRes.calendars || []);
         if ((!selectedCalendarId || calendarIdOverride === '') && overview.settings?.id) {
           persistSelectedCalendarId(overview.settings.id);
         }
@@ -432,14 +571,24 @@ function AppContent() {
   );
 
   const handleSelectCalendar = useCallback(
-    async (nextCalendarId: string) => {
-      if (!nextCalendarId || nextCalendarId === selectedCalendarId) return;
-      const proceed = await confirmDiscardDesignIfDirty();
-      if (!proceed) return;
+    async (nextCalendarId: string, nextTabOverride?: AdminTab) => {
+      const isSame = nextCalendarId === selectedCalendarId;
+      if (!nextCalendarId || (isSame && !nextTabOverride)) return;
+      if (!isSame) {
+        const proceed = await confirmDiscardDesignIfDirty();
+        if (!proceed) return;
+      }
 
+      const targetTab = nextTabOverride || adminTab;
       setEditingDay(null);
+      if (nextTabOverride) setAdminTab(nextTabOverride);
       persistSelectedCalendarId(nextCalendarId);
-      const nextUrl = buildPathForRoute(route, adminTab, nextCalendarId);
+      const studioRoute: AppRoute = route === 'admin' ? 'admin' : 'workspace';
+      const nextUrl = buildPathForRoute(
+        route === 'admin' || route === 'workspace' ? studioRoute : route,
+        targetTab,
+        nextCalendarId
+      );
       window.history.replaceState({}, '', nextUrl);
       await Promise.all([loadAdminOverview(nextCalendarId), loadPublic(nextCalendarId)]);
     },
@@ -482,9 +631,7 @@ function AppContent() {
               ...status,
               authenticated: true,
               hasAuthCookie: true,
-              hasFamilyAccess: canAccessStudio(synced.user.role)
-                ? true
-                : status.hasFamilyAccess,
+              hasFamilyAccess: true,
               user: synced.user,
               authError: undefined,
             };
@@ -497,8 +644,60 @@ function AppContent() {
         }
 
         setAuthStatus(status);
-        if (status.authenticated && canAccessStudio(status.user?.role)) {
-          await loadAdminOverview(calendarIdOverride);
+        const urlCal = new URLSearchParams(window.location.search).get('calendarId')?.trim() || '';
+
+        if (status.authenticated && status.user) {
+          let prevUserId: string | null = null;
+          try {
+            prevUserId = localStorage.getItem(LAST_USER_STORAGE_KEY);
+            localStorage.setItem(LAST_USER_STORAGE_KEY, status.user.id);
+          } catch {
+            // ignore storage errors
+          }
+
+          let effectiveCal = calendarIdOverride !== undefined ? calendarIdOverride : urlCal;
+          if (prevUserId && prevUserId !== status.user.id) {
+            // Clear prior user's cached calendar state on account switch
+            setPublicData(null);
+            setSelectedDay(null);
+            setOpenedDoors([]);
+            try {
+              localStorage.removeItem(OPENED_STORAGE_KEY);
+            } catch {
+              // ignore
+            }
+            if (!effectiveCal) {
+              persistSelectedCalendarId('');
+            }
+          } else if (calendarIdOverride === undefined && !effectiveCal) {
+            effectiveCal = selectedCalendarId || '';
+          }
+
+          await loadAdminOverview(effectiveCal);
+          if (route === 'calendar' || route === 'memories') {
+            await loadPublic(effectiveCal || undefined);
+          } else {
+            setPublicLoading(false);
+          }
+        } else {
+          // Clear stale selected calendar and cached opened doors when unauthenticated
+          setPublicData(null);
+          setSelectedDay(null);
+          setOpenedDoors([]);
+          try {
+            localStorage.removeItem(LAST_USER_STORAGE_KEY);
+            localStorage.removeItem(OPENED_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+          if (!urlCal) {
+            persistSelectedCalendarId('');
+          }
+          if (route === 'calendar' || route === 'memories') {
+            await loadPublic(urlCal || undefined);
+          } else {
+            setPublicLoading(false);
+          }
         }
         return status;
       } catch (err) {
@@ -508,7 +707,7 @@ function AppContent() {
         setAuthChecking(false);
       }
     },
-    [loadAdminOverview]
+    [loadAdminOverview, loadPublic, persistSelectedCalendarId, route, selectedCalendarId]
   );
 
   // Route legacy ?invite= query links to the authenticated InvitationLandingPage
@@ -524,9 +723,10 @@ function AppContent() {
     } else if (initialLoc.inviteToken) {
       savePendingInvite(initialLoc.inviteToken);
     }
-    void loadPublic();
     void checkAuthAndInit();
-  }, [checkAuthAndInit, initialLoc.inviteToken, loadPublic, savePendingInvite]);
+    // Run initial session & route bootstrap once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Subscribe to Supabase auth token refreshes, sign-outs, and password recovery links
   useEffect(() => {
@@ -561,7 +761,7 @@ function AppContent() {
     };
   }, [navigate]);
 
-  // Loop-free authentication & role redirects
+  // Loop-free authentication & workspace redirects
   useEffect(() => {
     if (authChecking || authError) return;
 
@@ -579,26 +779,18 @@ function AppContent() {
         return;
       }
 
-      if (canAccessStudio(authStatus.user.role)) {
-        const targetTab = intendedAdminTab || 'overview';
-        setAdminTab(targetTab);
-        setRoute('admin');
-        const targetPath = buildPathForRoute('admin', targetTab, selectedCalendarId);
-        const currentFull = `${window.location.pathname}${window.location.search}`;
-        if (currentFull !== targetPath) {
-          window.history.replaceState({}, '', targetPath);
-        }
-      } else {
-        setRoute('calendar');
-        const targetCalPath = buildPathForRoute('calendar', 'overview', selectedCalendarId);
-        if (`${window.location.pathname}${window.location.search}` !== targetCalPath) {
-          window.history.replaceState({}, '', targetCalPath);
-        }
+      const targetTab = intendedAdminTab || 'overview';
+      setAdminTab(targetTab);
+      setRoute('workspace');
+      const targetPath = buildPathForRoute('workspace', targetTab, selectedCalendarId);
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (currentFull !== targetPath) {
+        window.history.replaceState({}, '', targetPath);
       }
       return;
     }
 
-    if (route === 'admin' && (!authStatus?.authenticated || !authStatus.user)) {
+    if ((route === 'admin' || route === 'workspace') && (!authStatus?.authenticated || !authStatus.user)) {
       setIntendedAdminTab(adminTab);
       setRoute('login');
       if (window.location.pathname !== '/login') {
@@ -657,27 +849,58 @@ function AppContent() {
     setIsMusicPlaying(next);
   };
 
+  // Refresh public calendar view when switching into /calendar or /memories
+  useEffect(() => {
+    if (route === 'calendar' || route === 'memories') {
+      void loadPublic(selectedCalendarId || undefined);
+    }
+  }, [loadPublic, route, selectedCalendarId]);
+
+  // Keep HTML document title strictly private unless an authorized calendar is open
+  useEffect(() => {
+    const isAuthorizedCal =
+      (route === 'calendar' || route === 'memories') &&
+      Boolean(publicData && !publicData.requires_access && publicData.calendar?.calendar_title);
+    if (isAuthorizedCal && publicData?.calendar?.calendar_title) {
+      document.title = `${publicData.calendar.calendar_title} · 24 Little Moments`;
+    } else if (route !== 'memory-wall') {
+      document.title = DEFAULT_DOCUMENT_TITLE;
+    }
+  }, [publicData, route]);
+
   const handleLogout = async () => {
     savePendingInvite(null);
     const sb = getSupabaseClient();
     if (sb) await sb.auth.signOut();
     await logoutAdmin();
+    persistSelectedCalendarId('');
+    setOpenedDoors([]);
+    setPublicData(null);
+    setPublicError(null);
+    setSelectedDay(null);
+    try {
+      localStorage.removeItem(OPENED_STORAGE_KEY);
+      localStorage.removeItem(LAST_USER_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
     setAuthStatus((prev) =>
       prev ? { ...prev, authenticated: false, user: null } : null
     );
     setAdminStats(null);
+    setAdminSettings(null);
     setAdminDays([]);
     setCalendars([]);
+    setWorkspaceData(null);
     setAdminTheme(null);
     setDesignDirty(false);
     notify('Signed out.', 'info');
-    await loadPublic();
-    await navigate('login', 'overview', undefined, null);
+    await navigate('login', 'overview', '', null, null);
   };
 
-  const handlePostAuthRedirect = async (authenticatedUser?: UserProfile) => {
-    const freshStatus = await checkAuthAndInit();
-    await loadPublic();
+  const handlePostAuthRedirect = async () => {
+    const urlCal = new URLSearchParams(window.location.search).get('calendarId')?.trim() || '';
+    await checkAuthAndInit(urlCal || '');
     const queryInvite = new URLSearchParams(window.location.search).get('inviteToken');
     const activePendingInvite =
       pendingInviteToken || queryInvite || getStoredPendingInviteToken();
@@ -687,12 +910,7 @@ function AppContent() {
       return;
     }
 
-    const role = freshStatus?.user?.role || authenticatedUser?.role;
-    if (canAccessStudio(role)) {
-      await navigate('admin', intendedAdminTab || 'overview');
-    } else {
-      await navigate('calendar');
-    }
+    await navigate('workspace', intendedAdminTab || 'overview');
   };
 
   const activeStudioCalendarId =
@@ -736,6 +954,31 @@ function AppContent() {
   };
 
   // ---------------------------------------------------------------------------
+  // Standalone Memory Wall Viewer (/memory-wall/:id)
+  // ---------------------------------------------------------------------------
+  if (route === 'memory-wall' && selectedMemoryWallId) {
+    return (
+      <MemoryWallViewerPage
+        wallId={selectedMemoryWallId}
+        isAuthenticated={Boolean(authStatus?.authenticated && authStatus?.user)}
+        onBackWorkspace={() => {
+          if (authStatus?.authenticated && authStatus?.user) {
+            void navigate('workspace', 'my-memory-walls');
+          } else {
+            void navigate('home');
+          }
+        }}
+        onManageWall={(wallId) => {
+          setMemoryWallStudioSection('entries');
+          void navigate('workspace', 'memory-wall-studio', undefined, null, wallId);
+        }}
+        onNavigateLogin={() => void navigate('login')}
+        onNavigateSignUp={() => void navigate('signup')}
+      />
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // Invitation Landing Route (/invite/:token)
   // ---------------------------------------------------------------------------
   if (route === 'invite') {
@@ -761,12 +1004,17 @@ function AppContent() {
         authChecking={authChecking}
         isAuthenticated={Boolean(authStatus?.authenticated && authStatus?.user)}
         user={authStatus?.user || null}
-        onAccepted={async (invitedCalendarId) => {
+        onAccepted={async (accepted) => {
           savePendingInvite(null);
           setInviteToken(null);
-          const targetId = invitedCalendarId || selectedCalendarId || undefined;
-          if (invitedCalendarId) {
-            persistSelectedCalendarId(invitedCalendarId);
+          if (accepted.resourceType === 'memory_wall' && accepted.memoryWallId) {
+            await checkAuthAndInit();
+            await navigate('memory-wall', 'overview', undefined, null, accepted.memoryWallId);
+            return;
+          }
+          const targetId = accepted.calendarId || selectedCalendarId || undefined;
+          if (accepted.calendarId) {
+            persistSelectedCalendarId(accepted.calendarId);
           }
           await checkAuthAndInit(targetId);
           await loadPublic(targetId);
@@ -835,9 +1083,9 @@ function AppContent() {
     return (
       <SignUpPage
         inviteToken={effectiveSignUpInvite}
-        onRegistered={async ({ user, requiresEmailVerification }) => {
+        onRegistered={async ({ requiresEmailVerification }) => {
           if (!requiresEmailVerification) {
-            await handlePostAuthRedirect(user);
+            await handlePostAuthRedirect();
           }
         }}
         onNavigateLogin={() => void navigate('login')}
@@ -850,9 +1098,9 @@ function AppContent() {
   }
 
   // ---------------------------------------------------------------------------
-  // Admin & Parent Studio Routes (/admin/*)
+  // Personal Workspace & Studio Routes (/workspace/*, /admin/*)
   // ---------------------------------------------------------------------------
-  if (route === 'admin') {
+  if (route === 'admin' || route === 'workspace') {
     if (authChecking) {
       return (
         <div
@@ -860,7 +1108,7 @@ function AppContent() {
           style={{ backgroundColor: 'var(--app-background)' }}
         >
           <p className="font-serif-display text-2xl" style={{ color: 'var(--app-muted)' }}>
-            Loading Parent Studio...
+            Loading Personal Workspace...
           </p>
         </div>
       );
@@ -921,44 +1169,39 @@ function AppContent() {
       );
     }
 
-    // Strict RBAC check: family_member cannot enter Parent Studio
-    if (!canAccessStudio(authStatus.user.role)) {
-      return (
-        <AccessDeniedPage
-          variant="admin"
-          isAuthenticated
-          onNavigateLogin={() => void navigate('login')}
-          onBackToCalendar={() => void navigate('calendar')}
-        />
-      );
-    }
-
     const activeSummary = calendars.find((c) => c.id === activeStudioCalendarId);
-    const isCalendarAdmin =
-      authStatus.user.role === 'admin' || Boolean(activeSummary?.is_owner);
-    const canEditContent =
-      isCalendarAdmin ||
-      authStatus.user.role === 'editor' ||
-      Boolean(activeSummary?.can_edit_content);
-    const canCustomizeTheme =
-      isCalendarAdmin ||
-      Boolean(adminCanCustomizeTheme || activeSummary?.can_customize_theme);
-    const canCreateCalendar = canAccessStudio(authStatus.user.role);
+    const hasActiveCalendar = Boolean(activeStudioCalendarId && activeSummary && adminSettings);
+    const isPlatformAdmin = authStatus.user.role === 'admin';
+    const isCalendarAdmin = Boolean(activeSummary?.is_owner);
+    const canEditContent = Boolean(activeSummary?.is_owner || activeSummary?.can_edit_content);
+    const canCustomizeTheme = Boolean(
+      activeSummary?.is_owner || adminCanCustomizeTheme || activeSummary?.can_customize_theme
+    );
 
-    const activeThemePreset = adminTheme
-      ? THEME_PRESETS.find((t) => t.id === adminTheme.theme_id)
-      : undefined;
+    const ownedCalendars = workspaceData?.ownedCalendars || calendars.filter((c) => c.is_owner);
+    const sharedCalendars = workspaceData?.sharedCalendars || calendars.filter((c) => !c.is_owner);
+    const ownedMemoryWalls = workspaceData?.ownedMemoryWalls || [];
+    const sharedMemoryWalls = workspaceData?.sharedMemoryWalls || [];
+    const hasOwnedResources = ownedCalendars.length > 0 || ownedMemoryWalls.length > 0;
 
     const isAllowedTab = (tab: AdminTab): boolean => {
-      if (tab === 'overview' || tab === 'calendar' || tab === 'gallery' || tab === 'account') {
+      if (
+        tab === 'overview' ||
+        tab === 'my-calendars' ||
+        tab === 'my-memory-walls' ||
+        tab === 'shared' ||
+        tab === 'account'
+      ) {
         return true;
       }
-      if (tab === 'brand-studio') return authStatus?.user?.role === 'admin';
+      if (tab === 'memory-wall-studio') return Boolean(selectedMemoryWallId);
+      if (tab === 'brand-studio') return isPlatformAdmin;
+      if (tab === 'invitations') return hasOwnedResources || isCalendarAdmin;
+      if (!hasActiveCalendar) return false;
+      if (tab === 'calendar' || tab === 'gallery') return true;
       if (tab === 'photos' || tab === 'messages') return canEditContent;
       if (tab === 'design') return canCustomizeTheme || isCalendarAdmin;
-      if (tab === 'invitations' || tab === 'family' || tab === 'settings') {
-        return isCalendarAdmin;
-      }
+      if (tab === 'family' || tab === 'settings') return isCalendarAdmin;
       return false;
     };
 
@@ -975,10 +1218,12 @@ function AppContent() {
           mobileOpen={adminMobileOpen}
           calendars={calendars}
           selectedCalendarId={activeStudioCalendarId}
+          hasOwnedResources={hasOwnedResources}
           canCustomizeTheme={canCustomizeTheme}
-          canCreateCalendar={canCreateCalendar}
-          onSelectCalendar={(calId) => void handleSelectCalendar(calId)}
+          canCreateCalendar
+          onSelectCalendar={(calId) => void handleSelectCalendar(calId, 'calendar')}
           onOpenCreateCalendar={() => setCreateCalendarModalOpen(true)}
+          onOpenCreateMemoryWall={() => setCreateMemoryWallModalOpen(true)}
           onCloseMobile={() => setAdminMobileOpen(false)}
           onSelectTab={(tab) => void selectAdminTab(tab)}
           onOpenShareModal={() => setShareModalOpen(true)}
@@ -990,7 +1235,7 @@ function AppContent() {
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* Mobile Admin Header */}
+          {/* Mobile Workspace Header */}
           <div
             className="lg:hidden sticky top-0 z-30 h-14 backdrop-blur-md border-b px-4 flex items-center justify-between gap-2"
             style={{
@@ -1001,16 +1246,16 @@ function AppContent() {
             <button
               type="button"
               onClick={() => setAdminMobileOpen(true)}
-              aria-label="Open admin navigation"
+              aria-label="Open workspace navigation"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center"
               style={{ color: 'var(--app-text)' }}
             >
               <Menu className="w-5 h-5" />
             </button>
             <span className="font-serif-display text-xl truncate" style={{ color: 'var(--app-text)' }}>
-              {adminSettings?.calendar_title || 'Parent Studio'}
+              {adminSettings?.calendar_title || 'My Workspace'}
             </span>
-            {isCalendarAdmin ? (
+            {isCalendarAdmin && hasActiveCalendar ? (
               <button
                 type="button"
                 onClick={() => setShareModalOpen(true)}
@@ -1023,11 +1268,11 @@ function AppContent() {
             ) : (
               <button
                 type="button"
-                onClick={() => void navigate('calendar', 'overview', activeStudioCalendarId || undefined)}
+                onClick={() => void selectAdminTab('overview')}
                 className="text-xs font-medium min-h-[44px] px-2"
                 style={{ color: 'var(--app-primary)' }}
               >
-                Calendar
+                Workspace
               </button>
             )}
           </div>
@@ -1043,38 +1288,86 @@ function AppContent() {
                   await loadPublic(activeStudioCalendarId);
                 }}
               />
-            ) : effectiveTab === 'overview' && adminStats && adminSettings ? (
-              <AdminDashboard
-                stats={adminStats}
-                settings={adminSettings}
-                days={adminDays}
-                recentActivity={adminActivity}
-                serverToday={adminServerToday}
-                userRole={authStatus.user.role}
-                isCalendarAdmin={isCalendarAdmin}
-                canEditContent={canEditContent}
-                canCustomizeTheme={canCustomizeTheme}
-                activeThemeName={activeThemePreset?.name}
+            ) : effectiveTab === 'overview' ? (
+              <WorkspaceOverview
+                user={authStatus.user}
+                ownedCalendars={ownedCalendars}
+                sharedCalendars={sharedCalendars}
+                ownedMemoryWalls={ownedMemoryWalls}
+                sharedMemoryWalls={sharedMemoryWalls}
+                recentActivity={workspaceData?.recentActivity || adminActivity}
+                activeCalendarSettings={adminSettings}
+                activeCalendarStats={adminStats}
+                onCreateCalendar={() => setCreateCalendarModalOpen(true)}
+                onCreateMemoryWall={() => setCreateMemoryWallModalOpen(true)}
                 onNavigateTab={(tab) => void selectAdminTab(tab)}
-                onEditDay={(day) => {
-                  if (canEditContent) setEditingDay(day);
+                onSelectCalendar={(calId, tab) => void handleSelectCalendar(calId, tab)}
+                onOpenCalendarViewer={(calId) => {
+                  persistSelectedCalendarId(calId);
+                  void loadPublic(calId);
+                  void navigate('calendar', 'overview', calId);
                 }}
-                onOpenShareModal={() => setShareModalOpen(true)}
-                onPreviewCalendar={() => {
-                  void loadPublic(activeStudioCalendarId);
-                  void navigate('calendar', 'overview', activeStudioCalendarId);
+                onManageMemoryWall={(wallId) => {
+                  setMemoryWallStudioSection('entries');
+                  void selectAdminTab('memory-wall-studio', wallId);
                 }}
+                onOpenMemoryWallViewer={(wallId) =>
+                  void navigate('memory-wall', 'overview', undefined, null, wallId)
+                }
+              />
+            ) : effectiveTab === 'my-calendars' ||
+              effectiveTab === 'my-memory-walls' ||
+              effectiveTab === 'shared' ? (
+              <WorkspaceResourcesView
+                mode={effectiveTab}
+                ownedCalendars={ownedCalendars}
+                sharedCalendars={sharedCalendars}
+                ownedMemoryWalls={ownedMemoryWalls}
+                sharedMemoryWalls={sharedMemoryWalls}
+                onCreateCalendar={() => setCreateCalendarModalOpen(true)}
+                onCreateMemoryWall={() => setCreateMemoryWallModalOpen(true)}
+                onOpenCalendarViewer={(calId) => {
+                  persistSelectedCalendarId(calId);
+                  void loadPublic(calId);
+                  void navigate('calendar', 'overview', calId);
+                }}
+                onSelectCalendar={(calId, tab) => void handleSelectCalendar(calId, tab)}
+                onOpenMemoryWallViewer={(wallId) =>
+                  void navigate('memory-wall', 'overview', undefined, null, wallId)
+                }
+                onManageMemoryWall={(wallId, sec = 'entries') => {
+                  setMemoryWallStudioSection(sec);
+                  void selectAdminTab('memory-wall-studio', wallId);
+                }}
+                onRefreshWorkspace={async () => {
+                  await Promise.all([loadWorkspaceOnly(), loadAdminOverview(activeStudioCalendarId || '')]);
+                }}
+              />
+            ) : effectiveTab === 'memory-wall-studio' && selectedMemoryWallId ? (
+              <MemoryWallStudio
+                wallId={selectedMemoryWallId}
+                initialSection={memoryWallStudioSection}
+                onBack={() => void selectAdminTab('my-memory-walls')}
+                onOpenViewer={(wallId) =>
+                  void navigate('memory-wall', 'overview', undefined, null, wallId)
+                }
+                onDeleted={async () => {
+                  setSelectedMemoryWallId(null);
+                  await loadWorkspaceOnly();
+                  await selectAdminTab('my-memory-walls', null);
+                }}
+                onWorkspaceChanged={loadWorkspaceOnly}
               />
             ) : effectiveTab === 'calendar' ? (
               <CalendarManager
                 days={adminDays}
                 onEditDay={(day) => {
                   if (canEditContent) setEditingDay(day);
-                  else notify('Parent view-only access cannot edit days.', 'info');
+                  else notify('Viewer access cannot edit days.', 'info');
                 }}
                 onDeleteDay={async (day) => {
                   if (!isCalendarAdmin) {
-                    notify('Only calendar administrators can reset days.', 'error');
+                    notify('Only the calendar owner can reset days.', 'error');
                     return;
                   }
                   await handleAdminDeleteDay(day);
@@ -1097,7 +1390,7 @@ function AppContent() {
                 }}
                 onDeletePhoto={async (day) => {
                   if (!isCalendarAdmin) {
-                    notify('Only calendar administrators can delete photos.', 'error');
+                    notify('Only the calendar owner can delete photos.', 'error');
                     return;
                   }
                   await handleAdminDeletePhoto(day);
@@ -1130,29 +1423,42 @@ function AppContent() {
                   await loadPublic(activeStudioCalendarId);
                 }}
               />
-            ) : effectiveTab === 'brand-studio' && authStatus.user.role === 'admin' ? (
+            ) : effectiveTab === 'brand-studio' && isPlatformAdmin ? (
               <AppearanceBrandStudioPanel />
-            ) : effectiveTab === 'invitations' && isCalendarAdmin && adminSettings ? (
+            ) : effectiveTab === 'invitations' && (hasOwnedResources || isCalendarAdmin) ? (
               <FamilyInvitationsManager
-                calendarId={activeStudioCalendarId}
-                calendarTitle={adminSettings.calendar_title}
-                babyName={adminSettings.baby_name}
-                onChanged={() => void loadAdminOverview(activeStudioCalendarId)}
+                calendarId={isCalendarAdmin ? activeStudioCalendarId : undefined}
+                calendarTitle={adminSettings?.calendar_title}
+                babyName={adminSettings?.baby_name}
+                ownedCalendars={ownedCalendars}
+                ownedMemoryWalls={ownedMemoryWalls}
+                onChanged={() => void loadAdminOverview(activeStudioCalendarId || '')}
               />
-            ) : effectiveTab === 'family' && isCalendarAdmin ? (
+            ) : effectiveTab === 'family' && isCalendarAdmin && hasActiveCalendar ? (
               <FamilyMembersManager
                 calendarId={activeStudioCalendarId}
+                isOwner={isCalendarAdmin}
                 onChanged={() => void loadAdminOverview(activeStudioCalendarId)}
+                onOwnershipTransferred={async () => {
+                  await loadAdminOverview('');
+                  await selectAdminTab('my-calendars');
+                }}
                 onGoToInvitations={() => void selectAdminTab('invitations')}
               />
             ) : effectiveTab === 'settings' && isCalendarAdmin && adminSettings ? (
               <SettingsPanel
                 calendarId={activeStudioCalendarId}
                 settings={adminSettings}
+                isOwner={isCalendarAdmin}
                 onSettingsSaved={async (updated) => {
                   setAdminSettings(updated);
                   await loadAdminOverview(activeStudioCalendarId);
                   await loadPublic(activeStudioCalendarId);
+                }}
+                onCalendarDeleted={async () => {
+                  persistSelectedCalendarId('');
+                  await loadAdminOverview('');
+                  await selectAdminTab('my-calendars');
                 }}
                 onOpenDesignThemes={() => void selectAdminTab('design')}
                 onOpenInvitations={() => void selectAdminTab('invitations')}
@@ -1192,7 +1498,8 @@ function AppContent() {
             setDesignDirty(false);
             setEditingDay(null);
             persistSelectedCalendarId(created.calendar.id);
-            const nextUrl = buildPathForRoute('admin', 'design', created.calendar.id);
+            const studioRoute: AppRoute = route === 'admin' ? 'admin' : 'workspace';
+            const nextUrl = buildPathForRoute(studioRoute, 'design', created.calendar.id);
             window.history.replaceState({}, '', nextUrl);
             setAdminTab('design');
             await Promise.all([
@@ -1201,22 +1508,39 @@ function AppContent() {
             ]);
           }}
         />
+
+        <CreateMemoryWallModal
+          open={createMemoryWallModalOpen}
+          onClose={() => setCreateMemoryWallModalOpen(false)}
+          onCreated={async (createdWall) => {
+            setMemoryWallStudioSection('entries');
+            await loadWorkspaceOnly();
+            await selectAdminTab('memory-wall-studio', createdWall.id);
+          }}
+        />
       </div>
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Protected Private Advent Calendar (/ , /calendar , /memories)
+  // Generic Platform Landing (/) & Authorized Calendar / Memory Views
   // ---------------------------------------------------------------------------
-  const calendarMeta = publicData?.calendar;
-  const activePublicTheme = publicData?.theme;
-  const isDarkTheme = Boolean(activePublicTheme?.custom_design_settings?.isDark);
-  const titleFontFamily =
-    FONT_FAMILY_MAP[activePublicTheme?.typography_settings?.titleFont || 'cormorant'];
-  const bodyFontFamily =
-    FONT_FAMILY_MAP[activePublicTheme?.typography_settings?.bodyFont || 'plus-jakarta'];
+  const isHomeRoute = route === 'home';
+  const isAuthorizedCalendarView =
+    !isHomeRoute &&
+    Boolean(publicData && !publicData.requires_access && publicData.calendar?.id);
 
-  const fallbackSnow = Boolean(calendarMeta?.snow_enabled ?? true);
+  const calendarMeta = isAuthorizedCalendarView ? publicData?.calendar : undefined;
+  const activePublicTheme = isAuthorizedCalendarView ? publicData?.theme : undefined;
+  const isDarkTheme = Boolean(activePublicTheme?.custom_design_settings?.isDark);
+  const titleFontFamily = activePublicTheme
+    ? FONT_FAMILY_MAP[activePublicTheme.typography_settings?.titleFont || 'cormorant']
+    : 'var(--app-heading-font)';
+  const bodyFontFamily = activePublicTheme
+    ? FONT_FAMILY_MAP[activePublicTheme.typography_settings?.bodyFont || 'plus-jakarta']
+    : 'var(--app-body-font)';
+
+  const fallbackSnow = isAuthorizedCalendarView ? Boolean(calendarMeta?.snow_enabled ?? true) : true;
   const effectiveEffects: BackgroundEffectsSettings = activePublicTheme?.background_effects
     ? activePublicTheme.background_effects
     : {
@@ -1232,18 +1556,18 @@ function AppContent() {
 
   return (
     <div
-      className="calendar-scope min-h-screen flex flex-col relative overflow-x-hidden"
+      className={`${isAuthorizedCalendarView ? 'calendar-scope ' : ''}min-h-screen flex flex-col relative overflow-x-hidden`}
       style={
         {
           fontFamily: bodyFontFamily,
-          backgroundColor: activePublicTheme?.background_color || '#FAF8F3',
-          color: activePublicTheme?.typography_settings?.titleColor || '#51483F',
+          backgroundColor: activePublicTheme?.background_color || 'var(--app-background)',
+          color: activePublicTheme?.typography_settings?.titleColor || 'var(--app-text)',
           '--calendar-heading-font': titleFontFamily,
           '--calendar-body-font': bodyFontFamily,
         } as CSSProperties
       }
     >
-      <ThemeBackgroundLayer theme={activePublicTheme} />
+      {isAuthorizedCalendarView && <ThemeBackgroundLayer theme={activePublicTheme} />}
       <ThemeEffectsCanvas
         effects={effectiveEffects}
         accentColor={activePublicTheme?.typography_settings?.accentColor || '#C4A477'}
@@ -1251,10 +1575,14 @@ function AppContent() {
       />
 
       <Header
-        title={calendarMeta?.calendar_title || '24 Little Moments'}
+        title={
+          isAuthorizedCalendarView
+            ? calendarMeta?.calendar_title || '24 Little Moments'
+            : '24 Little Moments'
+        }
         activeRoute={route}
         onNavigate={(next) => void navigate(next)}
-        musicEnabled={Boolean(calendarMeta?.music_enabled ?? true)}
+        musicEnabled={isAuthorizedCalendarView ? Boolean(calendarMeta?.music_enabled ?? true) : true}
         isMusicPlaying={isMusicPlaying}
         onToggleMusic={handleToggleMusic}
         isAuthenticated={Boolean(authStatus?.authenticated)}
@@ -1264,71 +1592,70 @@ function AppContent() {
       />
 
       <main className="flex-1 relative z-20">
-        {publicError ? (
+        {isHomeRoute ? (
+          <PlatformLandingPage
+            isAuthenticated={Boolean(authStatus?.authenticated && authStatus?.user)}
+            onSignIn={() => void navigate('login')}
+            onSignUp={() => void navigate('signup')}
+            onOpenWorkspace={() => void navigate('workspace', 'overview')}
+          />
+        ) : publicError ? (
           <div className="max-w-lg mx-auto my-16 px-4 text-center">
-            <div
-              className="border rounded-3xl p-8 backdrop-blur-md"
-              style={{
-                backgroundColor:
-                  activePublicTheme?.tile_settings?.cardBg || '#FFFFFF',
-                borderColor:
-                  activePublicTheme?.tile_settings?.borderColor || '#E8DED0',
-              }}
-            >
-              <h1
-                className="font-serif-display text-3xl"
-                style={{
-                  color:
-                    activePublicTheme?.typography_settings?.titleColor || '#51483F',
-                }}
-              >
+            <div className="app-surface p-8 backdrop-blur-md">
+              <h1 className="font-serif-display text-3xl" style={{ color: 'var(--app-text)' }}>
                 Unable to Load Calendar
               </h1>
-              <p
-                className="mt-2 text-sm"
-                style={{
-                  color:
-                    activePublicTheme?.typography_settings?.subtitleColor || '#7B7065',
-                }}
-              >
+              <p className="mt-2 text-sm" style={{ color: 'var(--app-muted)' }}>
                 {publicError}
               </p>
               <button
                 type="button"
                 onClick={() => void loadPublic()}
-                className="mt-5 min-h-[44px] px-5 py-2 rounded-xl text-white text-sm font-medium"
-                style={{
-                  backgroundColor:
-                    activePublicTheme?.typography_settings?.accentColor || '#C4A477',
-                }}
+                className="app-btn-primary mt-5 min-h-[44px] px-5 py-2 text-sm font-medium"
               >
                 Try Again
               </button>
             </div>
           </div>
-        ) : publicData?.requires_access ? (
-          route === 'calendar' || route === 'memories' ? (
-            <AccessDeniedPage
-              variant="calendar"
-              reason={publicData.access_reason}
-              isAuthenticated={Boolean(authStatus?.authenticated)}
-              onNavigateLogin={() => void navigate('login')}
-              onNavigateSignUp={() => void navigate('signup')}
-            />
-          ) : (
+        ) : publicLoading && !publicData ? (
+          <div className="min-h-[65vh] flex items-center justify-center px-4">
+            <p className="font-serif-display text-2xl" style={{ color: 'var(--app-muted)' }}>
+              Loading...
+            </p>
+          </div>
+        ) : !isAuthorizedCalendarView ? (
+          publicData?.requires_access &&
+          publicData.access_mode === 'password' &&
+          Boolean(publicData.calendar?.id || selectedCalendarId) ? (
             <FamilyAccessGate
-              calendarTitle={calendarMeta?.calendar_title || '24 Little Moments'}
-              babyName={calendarMeta?.baby_name || ''}
+              calendarTitle="Private Advent Calendar"
+              babyName=""
               accessMode={publicData.access_mode}
               publicEnabled={publicData.public_calendar_enabled}
               accessReason={publicData.access_reason}
-              theme={activePublicTheme}
               onUnlockPassword={async (pw) => {
-                await unlockWithFamilyPassword(pw, selectedCalendarId || undefined);
-                await loadPublic();
+                const targetId = publicData.calendar?.id || selectedCalendarId;
+                await unlockWithFamilyPassword(pw, targetId || undefined);
+                await loadPublic(targetId || undefined);
               }}
               onGoToLogin={() => void navigate('login')}
               onGoToSignUp={() => void navigate('signup')}
+            />
+          ) : (
+            <AccessDeniedPage
+              variant="calendar"
+              reason={
+                publicData?.access_reason ||
+                (authStatus?.authenticated ? 'no_calendar' : 'invite_required')
+              }
+              isAuthenticated={Boolean(authStatus?.authenticated && authStatus?.user)}
+              onNavigateLogin={() =>
+                authStatus?.authenticated
+                  ? void navigate('workspace', 'overview')
+                  : void navigate('login')
+              }
+              onNavigateSignUp={() => void navigate('signup')}
+              onBackHome={() => void navigate('home')}
             />
           )
         ) : route === 'memories' ? (
@@ -1378,39 +1705,52 @@ function AppContent() {
       <footer
         className="relative z-20 border-t backdrop-blur-md py-6 px-4 sm:px-6 transition-colors"
         style={{
-          borderColor: activePublicTheme?.tile_settings?.borderColor || '#E8DED0',
-          backgroundColor: isDarkTheme
-            ? 'rgba(13, 30, 24, 0.86)'
-            : 'rgba(250, 248, 243, 0.88)',
+          borderColor: activePublicTheme?.tile_settings?.borderColor || 'var(--app-border)',
+          backgroundColor: activePublicTheme
+            ? isDarkTheme
+              ? 'rgba(13, 30, 24, 0.86)'
+              : 'rgba(250, 248, 243, 0.88)'
+            : 'var(--app-surface-tint)',
         }}
       >
         <div
           className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs"
           style={{
             color:
-              activePublicTheme?.typography_settings?.subtitleColor || '#7B7065',
+              activePublicTheme?.typography_settings?.subtitleColor || 'var(--app-muted)',
           }}
         >
           <p>
-            {calendarMeta?.calendar_title || '24 Little Moments'} · Baby&apos;s First
-            Christmas {calendarMeta?.calendar_year || 2026}
+            {isAuthorizedCalendarView
+              ? `${calendarMeta?.calendar_title || '24 Little Moments'} · ${calendarMeta?.calendar_year || 2026}`
+              : '24 Little Moments · Private Family Advent Calendars & Memory Walls'}
           </p>
           <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => void navigate('memories')}
-              className="hover:opacity-80 transition-opacity"
-            >
-              Our Little Memories
-            </button>
-            <span aria-hidden="true">·</span>
-            {authStatus?.authenticated && canAccessStudio(authStatus.user?.role) ? (
+            {isAuthorizedCalendarView ? (
               <button
                 type="button"
-                onClick={() => void navigate('admin')}
+                onClick={() => void navigate('memories')}
                 className="hover:opacity-80 transition-opacity"
               >
-                Parent Studio
+                Our Little Memories
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void navigate('home')}
+                className="hover:opacity-80 transition-opacity"
+              >
+                Home
+              </button>
+            )}
+            <span aria-hidden="true">·</span>
+            {authStatus?.authenticated ? (
+              <button
+                type="button"
+                onClick={() => void navigate('workspace')}
+                className="hover:opacity-80 transition-opacity"
+              >
+                My Workspace
               </button>
             ) : (
               <button
@@ -1425,17 +1765,19 @@ function AppContent() {
         </div>
       </footer>
 
-      <PhotoModal
-        day={selectedDay}
-        availableDays={availableDays}
-        babyName={calendarMeta?.baby_name}
-        theme={activePublicTheme}
-        onClose={() => setSelectedDay(null)}
-        onNavigateDay={(d) => {
-          markDoorOpened(d.day_number);
-          setSelectedDay(d);
-        }}
-      />
+      {isAuthorizedCalendarView && (
+        <PhotoModal
+          day={selectedDay}
+          availableDays={availableDays}
+          babyName={calendarMeta?.baby_name}
+          theme={activePublicTheme}
+          onClose={() => setSelectedDay(null)}
+          onNavigateDay={(d) => {
+            markDoorOpened(d.day_number);
+            setSelectedDay(d);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1443,9 +1785,11 @@ function AppContent() {
 export default function App() {
   return (
     <ToastProvider>
-      <GlobalAppearanceProvider>
-        <AppContent />
-      </GlobalAppearanceProvider>
+      <OverlayHistoryProvider>
+        <GlobalAppearanceProvider>
+          <AppContent />
+        </GlobalAppearanceProvider>
+      </OverlayHistoryProvider>
     </ToastProvider>
   );
 }

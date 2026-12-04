@@ -8,6 +8,8 @@ import {
   getButtonRadiusPx,
   getPhotoFrameStyles,
 } from '../lib/themes';
+import { ResponsivePicture } from './ResponsivePicture';
+import { useOverlayBack } from '../lib/overlayHistory';
 
 interface PhotoModalProps {
   day: PublicCalendarDay | null;
@@ -44,10 +46,14 @@ export function PhotoModal({
   const [imgError, setImgError] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
+  useOverlayBack('photo-modal', Boolean(day), onClose);
+  useOverlayBack('photo-fullscreen', Boolean(day && fullscreen), () => setFullscreen(false));
+
   useEffect(() => {
     if (!day) return;
     setImgLoaded(false);
     setImgError(false);
+    setFullscreen(false);
     setIsUnwrapping(true);
     const t = window.setTimeout(() => setIsUnwrapping(false), 620);
     return () => window.clearTimeout(t);
@@ -122,7 +128,7 @@ export function PhotoModal({
         aria-label={`Day ${day.day_number} Memory`}
       >
         {/* Fullscreen Lightbox View */}
-        {fullscreen && day.photo_url ? (
+        {fullscreen && (day.photo_url || day.thumbnail_url || day.variants) ? (
           <div
             className="fixed inset-0 z-60 h-[100dvh] w-screen bg-[#111111]/95 flex flex-col items-center justify-center p-4"
             onClick={(e) => {
@@ -140,12 +146,15 @@ export function PhotoModal({
             >
               <Minimize2 className="w-5 h-5" />
             </button>
-            <img
-              src={day.photo_url}
+            <ResponsivePicture
+              variants={day.variants}
+              photoUrl={day.photo_url}
+              thumbnailUrl={day.thumbnail_url}
+              context="fullscreen"
               alt={day.photo_title || `Day ${day.day_number} baby memory`}
-              referrerPolicy="no-referrer"
+              className="flex items-center justify-center"
+              imgClassName="max-h-[80dvh] max-w-[94vw] object-contain rounded-lg shadow-2xl"
               onClick={(e) => e.stopPropagation()}
-              className="max-h-[80dvh] max-w-[94vw] object-contain rounded-lg shadow-2xl"
             />
             {(day.photo_title || day.caption) && (
               <p className="mt-4 font-handwritten text-2xl text-white/90 text-center px-4">
@@ -265,7 +274,7 @@ export function PhotoModal({
                     backgroundColor: tile.lockedBg,
                   }}
                 >
-                  {day.photo_url && !imgError ? (
+                  {(day.photo_url || day.thumbnail_url || day.variants) && !imgError ? (
                     <>
                       {!imgLoaded && (
                         <div
@@ -273,16 +282,19 @@ export function PhotoModal({
                           style={{ backgroundColor: tile.lockedBg }}
                         />
                       )}
-                      <img
-                        src={day.photo_url}
+                      <ResponsivePicture
+                        variants={day.variants}
+                        photoUrl={day.photo_url}
+                        thumbnailUrl={day.thumbnail_url}
+                        context="modal"
                         alt={day.photo_title || `Day ${day.day_number} photograph`}
-                        referrerPolicy="no-referrer"
+                        className="block w-full h-full"
+                        imgClassName={`w-full h-full object-cover cursor-zoom-in transition-opacity duration-300 ${
+                          imgLoaded ? 'opacity-100' : 'opacity-0'
+                        }`}
                         onLoad={() => setImgLoaded(true)}
                         onError={() => setImgError(true)}
                         onClick={() => setFullscreen(true)}
-                        className={`w-full h-full object-cover cursor-zoom-in transition-opacity duration-300 ${
-                          imgLoaded ? 'opacity-100' : 'opacity-0'
-                        }`}
                       />
                     </>
                   ) : (

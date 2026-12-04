@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Ban, Trash2, Users } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Ban, Send, Trash2, Users } from 'lucide-react';
 import {
   fetchCalendarMembers,
   removeCalendarMember,
   revokeCalendarMember,
+  transferCalendarOwnership,
   updateCalendarMemberPermissions,
 } from '../../lib/api';
 import type { CalendarMemberRecord } from '../../types/calendar';
@@ -11,19 +12,25 @@ import { useToast } from '../ToastContext';
 
 interface FamilyMembersManagerProps {
   calendarId: string;
+  isOwner?: boolean;
   onChanged?: () => void;
+  onOwnershipTransferred?: () => Promise<void> | void;
   onGoToInvitations: () => void;
 }
 
 export function FamilyMembersManager({
   calendarId,
+  isOwner = true,
   onChanged,
+  onOwnershipTransferred,
   onGoToInvitations,
 }: FamilyMembersManagerProps) {
   const { notify, confirm } = useToast();
   const [members, setMembers] = useState<CalendarMemberRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'active' | 'revoked'>('all');
+  const [transferTarget, setTransferTarget] = useState('');
+  const [transferring, setTransferring] = useState(false);
 
   const loadMembers = async () => {
     setLoading(true);
@@ -85,17 +92,18 @@ export function FamilyMembersManager({
     }
   };
 
-  const handleRoleChange = async (
+  const handleResourceRoleChange = async (
     member: CalendarMemberRecord,
-    nextRole: 'parent' | 'editor' | 'family_member'
+    nextResourceRole: 'editor' | 'viewer'
   ) => {
     try {
       await updateCalendarMemberPermissions(
         member.id,
         {
-          role: nextRole,
+          resource_role: nextResourceRole,
+          can_edit_content: nextResourceRole === 'editor',
           can_customize_theme:
-            nextRole === 'family_member' ? false : Boolean(member.can_customize_theme),
+            nextResourceRole === 'viewer' ? false : Boolean(member.can_customize_theme),
         },
         calendarId
       );
@@ -104,14 +112,17 @@ export function FamilyMembersManager({
           m.id === member.id
             ? {
                 ...m,
-                role: nextRole,
+                resource_role: nextResourceRole,
+                can_edit_content: nextResourceRole === 'editor',
+                role: nextResourceRole === 'editor' ? 'editor' : 'family_member',
                 can_customize_theme:
-                  nextRole === 'family_member' ? false : Boolean(m.can_customize_theme),
+                  nextResourceRole === 'viewer' ? false : Boolean(m.can_customize_theme),
               }
             : m
         )
       );
-      notify(`Updated role to ${nextRole.replace('_', ' ')}.`, 'success');
+      onChanged?.();
+      notify(`Updated collaborator role to ${nextResourceRole}.`, 'success');
     } catch (err) {
       notify((err as Error).message, 'error');
     }
@@ -143,6 +154,33 @@ export function FamilyMembersManager({
     }
   };
 
+  const handleTransferOwnership = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferTarget.trim()) {
+      notify('Please enter the recipient email address or user ID.', 'error');
+      return;
+    }
+    const ok = await confirm({
+      title: 'Transfer Calendar Ownership?',
+      description: `Ownership of this Advent Calendar will move to ${transferTarget.trim()}. You will remain an Editor on this calendar.`,
+      confirmLabel: 'Transfer Ownership',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    setTransferring(true);
+    try {
+      await transferCalendarOwnership(calendarId, transferTarget.trim());
+      setTransferTarget('');
+      notify('Calendar ownership transferred successfully.', 'success');
+      await onOwnershipTransferred?.();
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    } finally {
+      setTransferring(false);
+    }
+  };
+
   const filtered =
     filter === 'all' ? members : members.filter((m) => m.access_status === filter);
 
@@ -154,16 +192,16 @@ export function FamilyMembersManager({
       >
         <div>
           <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
-            Role &amp; Theme Permissions
+            Resource-Scoped Collaborator Permissions
           </p>
           <h1
             className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium"
             style={{ color: 'var(--app-text)' }}
           >
-            Family Members
+            Family &amp; Collaborators
           </h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
-            Assign Editor or Parent roles, control Design &amp; Themes customization access, and revoke sessions anytime.
+            Assign Viewer or Editor permissions specifically for this calendar, grant Design &amp; Themes access, and revoke sessions anytime.
           </p>
         </div>
 
@@ -204,129 +242,178 @@ export function FamilyMembersManager({
 
       {loading ? (
         <div className="app-card p-8 text-center text-sm" style={{ color: 'var(--app-muted)' }}>
-          Loading family members...
+          Loading collaborators...
         </div>
       ) : filtered.length === 0 ? (
         <div className="app-card p-10 text-center">
           <Users className="w-8 h-8 mx-auto mb-2" style={{ color: 'var(--app-primary)' }} />
           <p className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
-            No family members yet
+            No collaborators yet
           </p>
           <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
-            When relatives open and accept an invitation link, they will appear here with their access status.
+            When relatives open and accept an invitation link, they will appear here with their resource role.
           </p>
         </div>
       ) : (
         <div className="app-card divide-y" style={{ borderColor: 'var(--app-border)' }}>
-          {filtered.map((member) => (
-            <div
-              key={member.id}
-              className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-              style={{ borderColor: 'var(--app-border)' }}
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>
-                    {member.member_name || member.account_name || 'Family Member'}
-                  </p>
-                  <span aria-hidden="true" style={{ color: 'var(--app-border)' }}>
-                    ·
-                  </span>
-                  <span
-                    className="text-xs font-medium capitalize"
-                    style={{
-                      color:
-                        member.access_status === 'active'
-                          ? 'var(--app-success)'
-                          : 'var(--app-error)',
-                    }}
-                  >
-                    {member.access_status}
-                  </span>
-                </div>
-                <p className="text-xs tabular-nums" style={{ color: 'var(--app-muted)' }}>
-                  {member.account_name &&
-                  member.account_name.trim() &&
-                  member.account_name.trim() !== (member.member_name || '').trim()
-                    ? `Account: ${member.account_name} · `
-                    : ''}
-                  {member.member_email ? `${member.member_email} · ` : 'Invitation Guest · '}
-                  Joined {member.created_at.slice(0, 10)}
-                  {member.last_access_at
-                    ? ` · Last access ${member.last_access_at.slice(0, 16).replace('T', ' ')}`
-                    : ''}
-                  {member.invitation_prefix ? ` · Invite ${member.invitation_prefix}…` : ''}
-                </p>
-              </div>
+          {filtered.map((member) => {
+            const effectiveResourceRole =
+              member.resource_role ||
+              (member.role === 'editor' || member.role === 'parent' ? 'editor' : 'viewer');
+            const isMemberOwner = effectiveResourceRole === 'owner';
 
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                {member.user_id && member.role !== 'admin' && (
-                  <>
-                    <select
-                      aria-label={`Role for ${member.member_name || 'member'}`}
-                      value={member.role}
-                      onChange={(e) =>
-                        handleRoleChange(
-                          member,
-                          e.target.value as 'parent' | 'editor' | 'family_member'
-                        )
-                      }
-                      className="app-input min-h-[38px] px-3 py-1 text-xs font-medium"
+            return (
+              <div
+                key={member.id}
+                className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                style={{ borderColor: 'var(--app-border)' }}
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>
+                      {member.member_name || member.account_name || 'Family Member'}
+                    </p>
+                    <span
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-md border capitalize"
+                      style={{
+                        borderColor: 'var(--app-border)',
+                        backgroundColor: isMemberOwner
+                          ? 'var(--app-primary-soft)'
+                          : 'var(--app-background)',
+                        color: isMemberOwner ? 'var(--app-primary)' : 'var(--app-text)',
+                      }}
                     >
-                      <option value="family_member">Family Member (Viewer)</option>
-                      <option value="editor">Editor</option>
-                      <option value="parent">Parent</option>
-                    </select>
+                      {effectiveResourceRole}
+                    </span>
+                    <span aria-hidden="true" style={{ color: 'var(--app-border)' }}>
+                      ·
+                    </span>
+                    <span
+                      className="text-xs font-medium capitalize"
+                      style={{
+                        color:
+                          member.access_status === 'active'
+                            ? 'var(--app-success)'
+                            : 'var(--app-error)',
+                      }}
+                    >
+                      {member.access_status}
+                    </span>
+                  </div>
+                  <p className="text-xs tabular-nums" style={{ color: 'var(--app-muted)' }}>
+                    {member.account_name &&
+                    member.account_name.trim() &&
+                    member.account_name.trim() !== (member.member_name || '').trim()
+                      ? `Account: ${member.account_name} · `
+                      : ''}
+                    {member.member_email ? `${member.member_email} · ` : 'Invitation Guest · '}
+                    Joined {member.created_at.slice(0, 10)}
+                    {member.last_access_at
+                      ? ` · Last access ${member.last_access_at.slice(0, 16).replace('T', ' ')}`
+                      : ''}
+                    {member.invitation_prefix ? ` · Invite ${member.invitation_prefix}…` : ''}
+                  </p>
+                </div>
 
-                    {member.role !== 'family_member' && (
-                      <label
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 cursor-pointer"
-                        style={{
-                          backgroundColor: 'var(--app-background)',
-                          borderColor: 'var(--app-border)',
-                          color: 'var(--app-text)',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(member.can_customize_theme)}
+                {!isMemberOwner && (
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {member.user_id && (
+                      <>
+                        <select
+                          aria-label={`Role for ${member.member_name || 'member'}`}
+                          value={effectiveResourceRole === 'editor' ? 'editor' : 'viewer'}
                           onChange={(e) =>
-                            handleToggleCustomizeTheme(member, e.target.checked)
+                            void handleResourceRoleChange(
+                              member,
+                              e.target.value as 'editor' | 'viewer'
+                            )
                           }
-                          className="w-3.5 h-3.5"
-                          style={{ accentColor: 'var(--app-primary)' }}
-                        />
-                        <span>Can Customize Theme</span>
-                      </label>
+                          className="app-input min-h-[38px] px-3 py-1 text-xs font-medium"
+                        >
+                          <option value="viewer">Viewer (Read Only)</option>
+                          <option value="editor">Editor (Can Upload &amp; Edit)</option>
+                        </select>
+
+                        {effectiveResourceRole === 'editor' && (
+                          <label
+                            className="min-h-[38px] px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--app-background)',
+                              borderColor: 'var(--app-border)',
+                              color: 'var(--app-text)',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(member.can_customize_theme)}
+                              onChange={(e) =>
+                                void handleToggleCustomizeTheme(member, e.target.checked)
+                              }
+                              className="w-3.5 h-3.5"
+                              style={{ accentColor: 'var(--app-primary)' }}
+                            />
+                            <span>Can Customize Theme</span>
+                          </label>
+                        )}
+                      </>
                     )}
-                  </>
-                )}
 
-                {member.access_status === 'active' && (
-                  <button
-                    type="button"
-                    onClick={() => handleRevoke(member)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl border hover:border-rose-300 hover:bg-rose-50 text-xs font-medium hover:text-rose-700 flex items-center gap-1.5"
-                    style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>Revoke Access</span>
-                  </button>
-                )}
+                    {member.access_status === 'active' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevoke(member)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl border hover:border-rose-300 hover:bg-rose-50 text-xs font-medium hover:text-rose-700 flex items-center gap-1.5"
+                        style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>Revoke Access</span>
+                      </button>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => handleRemove(member)}
-                  aria-label={`Remove ${member.member_name || 'member'}`}
-                  className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-xl border hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center"
-                  style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemove(member)}
+                      aria-label={`Remove ${member.member_name || 'member'}`}
+                      className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 rounded-xl border hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center"
+                      style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
+      )}
+
+      {/* Ownership Transfer (Calendar Owner Only) */}
+      {isOwner && (
+        <form onSubmit={handleTransferOwnership} className="app-card p-6 space-y-3">
+          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+            Transfer Calendar Ownership
+          </h2>
+          <p className="text-xs" style={{ color: 'var(--app-muted)' }}>
+            Transfer full administrative ownership of this Advent Calendar to another registered account by email or user ID. You will remain an Editor on this calendar.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              value={transferTarget}
+              onChange={(e) => setTransferTarget(e.target.value)}
+              placeholder="Recipient account email or user ID"
+              className="app-input flex-1 min-h-[42px] px-3.5 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={transferring}
+              className="app-btn-secondary min-h-[42px] px-4 py-2 text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
+              <span>{transferring ? 'Transferring...' : 'Transfer Ownership'}</span>
+            </button>
+          </div>
+        </form>
       )}
     </div>
   );

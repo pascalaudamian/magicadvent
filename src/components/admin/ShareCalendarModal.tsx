@@ -3,6 +3,7 @@ import { Copy, Check, Mail, MessageCircle, Sparkles, X } from 'lucide-react';
 import { createFamilyInvitation } from '../../lib/api';
 import type { FamilyInvitationRecord } from '../../types/calendar';
 import { useToast } from '../ToastContext';
+import { useOverlayBack } from '../../lib/overlayHistory';
 
 interface ShareCalendarModalProps {
   open: boolean;
@@ -28,6 +29,8 @@ export function ShareCalendarModal({
   const [generatedUrl, setGeneratedUrl] = useState<string>('');
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useOverlayBack('share-calendar-modal', open, onClose);
 
   if (!open) return null;
 

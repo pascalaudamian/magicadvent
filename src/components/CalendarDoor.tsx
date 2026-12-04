@@ -5,6 +5,7 @@ import type {
   PublicCalendarDay,
 } from '../types/calendar';
 import { FONT_FAMILY_MAP, getRadiusPx, getShadowStyle } from '../lib/themes';
+import { ResponsivePicture } from './ResponsivePicture';
 
 interface CalendarDoorProps {
   day: PublicCalendarDay;
@@ -228,16 +229,20 @@ export function CalendarDoor({
         </div>
 
         {/* Tiny thumbnail peek if opened previously and thumbnail exists */}
-        {!isLockedFuture && isAvailable && isOpenedLocally && day.thumbnail_url && (
+        {!isLockedFuture && isAvailable && isOpenedLocally && (day.thumbnail_url || day.variants) && (
           <div
             className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg overflow-hidden border shrink-0"
             style={{ borderColor, backgroundColor: lockedBg }}
           >
-            <img
-              src={day.thumbnail_url}
+            <ResponsivePicture
+              variants={day.variants}
+              photoUrl={day.photo_url}
+              thumbnailUrl={day.thumbnail_url}
+              context="door"
+              loading="lazy"
               alt=""
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
+              className="block w-full h-full"
+              imgClassName="w-full h-full object-cover"
             />
           </div>
         )}

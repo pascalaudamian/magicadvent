@@ -287,6 +287,23 @@ async function decodeStillMaster(
   };
 }
 
+export async function decodeImageToSharpMaster(rawBuffer: Buffer): Promise<Buffer> {
+  if (!rawBuffer || rawBuffer.length === 0) {
+    throw new Error('Uploaded image file is empty.');
+  }
+  if (rawBuffer.length > MAX_IMAGE_FILE_SIZE_BYTES) {
+    throw new Error('File size exceeds the 20 MB maximum upload limit.');
+  }
+  const detectedFormat = detectImageMagicFormat(rawBuffer);
+  if (!detectedFormat) {
+    throw new Error(
+      'Unsupported or corrupted image file. Supported formats: JPG, PNG, WEBP, HEIC, HEIF, AVIF, GIF, BMP, TIFF.'
+    );
+  }
+  const { masterBuffer } = await decodeStillMaster(rawBuffer, detectedFormat);
+  return masterBuffer;
+}
+
 function selectTiersToGenerate(sourceWidth: number, sourceHeight: number) {
   const selected: typeof TIER_SPECS = [];
   for (const spec of TIER_SPECS) {

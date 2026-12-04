@@ -23,7 +23,35 @@ interface PhotoUploaderProps {
   onUploaded: () => Promise<void>;
 }
 
-const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ACCEPTED_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/heic',
+  'image/heic-sequence',
+  'image/heif',
+  'image/heif-sequence',
+  'image/gif',
+  'image/bmp',
+  'image/x-ms-bmp',
+  'image/tiff',
+  'image/tif',
+];
+const ACCEPTED_EXTENSION_RE = /\.(jpe?g|png|webp|avif|heic|heif|gif|bmp|tiff?)$/i;
+const ACCEPTED_INPUT_ATTR =
+  'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif,image/bmp,image/tiff,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.gif,.bmp,.tif,.tiff';
+const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
+
+function isSupportedImageFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime && ACCEPTED_TYPES.includes(mime)) return true;
+  if ((!mime || mime === 'application/octet-stream') && ACCEPTED_EXTENSION_RE.test(file.name)) {
+    return true;
+  }
+  return false;
+}
 
 export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderProps) {
   const { notify } = useToast();
@@ -50,7 +78,7 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
     let rejectedCount = 0;
 
     Array.from(fileList).forEach((file) => {
-      if (!ACCEPTED_TYPES.includes(file.type) || file.size > 15 * 1024 * 1024) {
+      if (!isSupportedImageFile(file) || file.size > MAX_PHOTO_BYTES) {
         rejectedCount++;
         return;
       }
@@ -73,7 +101,7 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
 
     if (rejectedCount > 0) {
       notify(
-        `${rejectedCount} file(s) skipped. Only JPG, PNG, and WEBP under 15 MB are allowed.`,
+        `${rejectedCount} file(s) skipped. Supported formats: JPG, PNG, WEBP, AVIF, HEIC, HEIF, GIF, BMP, TIFF under 20 MB.`,
         'error'
       );
     }
@@ -213,7 +241,7 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
           ref={inputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp"
+          accept={ACCEPTED_INPUT_ATTR}
           onChange={(e) => {
             enqueueFiles(e.target.files);
             e.target.value = '';
@@ -234,7 +262,7 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
           Drop photographs here or browse device
         </h2>
         <p className="mt-1.5 text-sm" style={{ color: 'var(--app-muted)' }}>
-          Select multiple JPG, JPEG, PNG, or WEBP photos from desktop or phone camera roll.
+          Select multiple JPG, PNG, WEBP, AVIF, HEIC, GIF, BMP, or TIFF photos (up to 20 MB each).
         </p>
       </div>
 

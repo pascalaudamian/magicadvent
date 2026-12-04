@@ -9,6 +9,7 @@ import {
   getShadowStyle,
   isHexLight,
 } from '../lib/themes';
+import { ResponsivePicture } from './ResponsivePicture';
 
 interface PhotoGalleryProps {
   days: PublicCalendarDay[];
@@ -179,12 +180,15 @@ export function PhotoGallery({
                   backgroundColor: tile.lockedBg,
                 }}
               >
-                <img
-                  src={memory.thumbnail_url || memory.photo_url || ''}
-                  alt={memory.photo_title || `Day ${memory.day_number} memory`}
-                  referrerPolicy="no-referrer"
+                <ResponsivePicture
+                  variants={memory.variants}
+                  photoUrl={memory.photo_url}
+                  thumbnailUrl={memory.thumbnail_url}
+                  context="grid"
                   loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  alt={memory.photo_title || `Day ${memory.day_number} memory`}
+                  className="block w-full h-full"
+                  imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                 />
               </div>
 

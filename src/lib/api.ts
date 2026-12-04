@@ -14,9 +14,17 @@ import type {
   GlobalAppearanceHistoryRecord,
   GlobalThemeId,
   InvitationPreviewResponse,
+  MemoryWallDetailResponse,
+  MemoryWallEntryRecord,
+  MemoryWallLayout,
+  MemoryWallMemberRecord,
+  MemoryWallRecord,
+  MemoryWallSummary,
   PublicCalendarResponse,
+  ResourceType,
   ThemeId,
   UserProfile,
+  WorkspaceOverviewResponse,
 } from '../types/calendar';
 
 let adminTokenInMemory: string | null = null;
@@ -42,6 +50,19 @@ function withCalendarId(path: string, calendarId?: string): string {
   if (!calendarId) return path;
   const sep = path.includes('?') ? '&' : '?';
   return `${path}${sep}calendarId=${encodeURIComponent(calendarId)}`;
+}
+
+function withResourceQuery(
+  path: string,
+  calendarId?: string,
+  memoryWallId?: string
+): string {
+  const params: string[] = [];
+  if (calendarId) params.push(`calendarId=${encodeURIComponent(calendarId)}`);
+  if (memoryWallId) params.push(`memoryWallId=${encodeURIComponent(memoryWallId)}`);
+  if (params.length === 0) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}${params.join('&')}`;
 }
 
 async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -95,14 +116,20 @@ export async function acceptInvitationToken(
 ): Promise<{
   ok: boolean;
   token: string;
-  calendarId: string;
+  resourceType?: ResourceType;
+  calendarId: string | null;
+  memoryWallId?: string | null;
   invitedName: string;
+  invitedRole?: 'viewer' | 'editor';
 }> {
   const res = await apiFetch<{
     ok: boolean;
     token: string;
-    calendarId: string;
+    resourceType?: ResourceType;
+    calendarId: string | null;
+    memoryWallId?: string | null;
     invitedName: string;
+    invitedRole?: 'viewer' | 'editor';
   }>(`/api/invite/${encodeURIComponent(token)}/accept`, {
     method: 'POST',
     body: JSON.stringify({ displayName: displayName ?? '' }),
@@ -133,8 +160,12 @@ export async function verifyFamilyInvite(inviteToken: string): Promise<string> {
 }
 
 // -----------------------------------------------------------------------------
-// Multi-Calendar Listing & Creation
+// Personal Workspace, Multi-Calendar Lifecycle & Ownership Transfer
 // -----------------------------------------------------------------------------
+export function fetchWorkspaceOverview(): Promise<WorkspaceOverviewResponse> {
+  return apiFetch('/api/workspace');
+}
+
 export function fetchCalendars(): Promise<{ calendars: CalendarSummary[] }> {
   return apiFetch('/api/calendars');
 }
@@ -142,6 +173,7 @@ export function fetchCalendars(): Promise<{ calendars: CalendarSummary[] }> {
 export function createCalendar(payload: {
   calendar_title: string;
   baby_name?: string;
+  description?: string;
   calendar_year?: number;
   start_date?: string;
   end_date?: string;
@@ -155,6 +187,264 @@ export function createCalendar(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function updateCalendarLifecycle(
+  calendarId: string,
+  payload: { calendar_title?: string; description?: string; is_archived?: boolean }
+): Promise<{ calendar: CalendarSettings }> {
+  return apiFetch(`/api/calendars/${encodeURIComponent(calendarId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCalendar(calendarId: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/calendars/${encodeURIComponent(calendarId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function transferCalendarOwnership(
+  calendarId: string,
+  targetIdentifier: string
+): Promise<{ calendar: CalendarSettings }> {
+  return apiFetch(`/api/calendars/${encodeURIComponent(calendarId)}/transfer-ownership`, {
+    method: 'POST',
+    body: JSON.stringify({ targetIdentifier }),
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Standalone Multi-Tenant Memory Walls APIs
+// -----------------------------------------------------------------------------
+export function fetchMemoryWalls(): Promise<{
+  owned: MemoryWallSummary[];
+  shared: MemoryWallSummary[];
+}> {
+  return apiFetch('/api/memory-walls');
+}
+
+export function createMemoryWall(payload: {
+  title: string;
+  description?: string;
+  theme_id?: ThemeId;
+  layout_style?: MemoryWallLayout;
+  access_mode?: AccessMode;
+}): Promise<{ memoryWall: MemoryWallRecord }> {
+  return apiFetch('/api/memory-walls', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMemoryWallDetail(wallId: string): Promise<MemoryWallDetailResponse> {
+  return apiFetch(`/api/memory-walls/${encodeURIComponent(wallId)}`);
+}
+
+export function updateMemoryWall(
+  wallId: string,
+  payload: Partial<MemoryWallRecord>
+): Promise<{ memoryWall: MemoryWallRecord }> {
+  return apiFetch(`/api/memory-walls/${encodeURIComponent(wallId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteMemoryWall(wallId: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/memory-walls/${encodeURIComponent(wallId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function transferMemoryWallOwnership(
+  wallId: string,
+  targetIdentifier: string
+): Promise<{ memoryWall: MemoryWallRecord }> {
+  return apiFetch(`/api/memory-walls/${encodeURIComponent(wallId)}/transfer-ownership`, {
+    method: 'POST',
+    body: JSON.stringify({ targetIdentifier }),
+  });
+}
+
+export function uploadMemoryWallEntry(
+  wallId: string,
+  file: File | null,
+  metadata: {
+    title?: string;
+    caption?: string;
+    description?: string;
+    entry_date?: string | null;
+  },
+  onProgress?: (percent: number) => void
+): Promise<{ entry: MemoryWallEntryRecord }> {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    if (file) formData.append('photo', file);
+    if (metadata.title !== undefined) formData.append('title', metadata.title);
+    if (metadata.caption !== undefined) formData.append('caption', metadata.caption);
+    if (metadata.description !== undefined) formData.append('description', metadata.description);
+    if (metadata.entry_date) formData.append('entry_date', metadata.entry_date);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/memory-walls/${encodeURIComponent(wallId)}/entries`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    if (adminTokenInMemory) {
+      xhr.setRequestHeader('Authorization', `Bearer ${adminTokenInMemory}`);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress?.(100);
+          resolve(parsed);
+        } else {
+          reject(new Error(parsed.error || 'Failed to upload memory'));
+        }
+      } catch {
+        reject(new Error('Unexpected server response during memory upload'));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during memory upload'));
+    xhr.send(formData);
+  });
+}
+
+export function updateMemoryWallEntry(
+  wallId: string,
+  entryId: string,
+  payload: {
+    title?: string;
+    caption?: string;
+    description?: string;
+    entry_date?: string | null;
+  }
+): Promise<{ entry: MemoryWallEntryRecord }> {
+  return apiFetch(
+    `/api/memory-walls/${encodeURIComponent(wallId)}/entries/${encodeURIComponent(entryId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteMemoryWallEntry(
+  wallId: string,
+  entryId: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(
+    `/api/memory-walls/${encodeURIComponent(wallId)}/entries/${encodeURIComponent(entryId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
+export function uploadMemoryWallBackground(
+  wallId: string,
+  file: File,
+  device: 'desktop' | 'mobile',
+  onProgress?: (percent: number) => void
+): Promise<{ memoryWall: MemoryWallRecord }> {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('image', file);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/memory-walls/${encodeURIComponent(wallId)}/background?device=${device}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    if (adminTokenInMemory) {
+      xhr.setRequestHeader('Authorization', `Bearer ${adminTokenInMemory}`);
+    }
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress?.(100);
+          resolve(parsed);
+        } else {
+          reject(new Error(parsed.error || 'Background upload failed'));
+        }
+      } catch {
+        reject(new Error('Unexpected server response during background upload'));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error during background upload'));
+    xhr.send(formData);
+  });
+}
+
+export function deleteMemoryWallBackground(
+  wallId: string,
+  device: 'desktop' | 'mobile'
+): Promise<{ memoryWall: MemoryWallRecord }> {
+  return apiFetch(
+    `/api/memory-walls/${encodeURIComponent(wallId)}/background?device=${device}`,
+    { method: 'DELETE' }
+  );
+}
+
+export function fetchMemoryWallMembers(
+  wallId: string
+): Promise<{ members: MemoryWallMemberRecord[] }> {
+  return apiFetch(`/api/memory-walls/${encodeURIComponent(wallId)}/members`);
+}
+
+export function updateMemoryWallMemberPermissions(
+  wallId: string,
+  memberId: string,
+  payload: {
+    resource_role?: 'editor' | 'viewer';
+    can_upload_photos?: boolean;
+    can_customize_theme?: boolean;
+  }
+): Promise<{ ok: boolean }> {
+  return apiFetch(
+    `/api/memory-walls/${encodeURIComponent(wallId)}/members/${encodeURIComponent(memberId)}/permissions`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function revokeMemoryWallMember(
+  wallId: string,
+  memberId: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(
+    `/api/memory-walls/${encodeURIComponent(wallId)}/members/${encodeURIComponent(memberId)}/revoke`,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  );
+}
+
+export function removeMemoryWallMember(
+  wallId: string,
+  memberId: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(
+    `/api/memory-walls/${encodeURIComponent(wallId)}/members/${encodeURIComponent(memberId)}`,
+    { method: 'DELETE' }
+  );
 }
 
 // -----------------------------------------------------------------------------
@@ -271,11 +561,12 @@ export async function updateAccountProfile(payload: {
 // Admin Management APIs
 // -----------------------------------------------------------------------------
 export function fetchAdminOverview(calendarId?: string): Promise<{
-  stats: DashboardStats;
-  settings: CalendarSettings;
+  noCalendar?: boolean;
+  stats: DashboardStats | null;
+  settings: CalendarSettings | null;
   days: CalendarDayAdmin[];
   recentActivity: ActivityLogRecord[];
-  theme?: CalendarThemeConfig;
+  theme?: CalendarThemeConfig | null;
   canCustomizeTheme?: boolean;
   serverToday: string;
 }> {
@@ -488,11 +779,12 @@ export function deleteThemeBackground(
   });
 }
 
-// Family Invitations Management
+// Family Invitations Management (Calendars & Memory Walls)
 export function fetchFamilyInvitations(
-  calendarId?: string
+  calendarId?: string,
+  memoryWallId?: string
 ): Promise<{ invitations: FamilyInvitationRecord[] }> {
-  return apiFetch(withCalendarId('/api/admin/invitations', calendarId));
+  return apiFetch(withResourceQuery('/api/admin/invitations', calendarId, memoryWallId));
 }
 
 export function createFamilyInvitation(
@@ -501,33 +793,55 @@ export function createFamilyInvitation(
     invited_email?: string;
     expires_in_days?: number | null;
     max_uses?: number | null;
+    resource_type?: ResourceType;
+    invited_role?: 'viewer' | 'editor';
   },
-  calendarId?: string
+  calendarId?: string,
+  memoryWallId?: string
 ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
-  return apiFetch(withCalendarId('/api/admin/invitations', calendarId), {
+  return apiFetch(withResourceQuery('/api/admin/invitations', calendarId, memoryWallId), {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      ...(memoryWallId ? { memoryWallId, resource_type: 'memory_wall' } : {}),
+    }),
   });
 }
 
 export function resendFamilyInvitation(
   id: string,
-  calendarId?: string
+  calendarId?: string,
+  memoryWallId?: string
 ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
-  return apiFetch(withCalendarId(`/api/admin/invitations/${encodeURIComponent(id)}/resend`, calendarId), {
-    method: 'POST',
-    body: JSON.stringify({}),
-  });
+  return apiFetch(
+    withResourceQuery(
+      `/api/admin/invitations/${encodeURIComponent(id)}/resend`,
+      calendarId,
+      memoryWallId
+    ),
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  );
 }
 
 export function revokeFamilyInvitation(
   id: string,
-  calendarId?: string
+  calendarId?: string,
+  memoryWallId?: string
 ): Promise<{ ok: boolean }> {
-  return apiFetch(withCalendarId(`/api/admin/invitations/${encodeURIComponent(id)}/revoke`, calendarId), {
-    method: 'POST',
-    body: JSON.stringify({}),
-  });
+  return apiFetch(
+    withResourceQuery(
+      `/api/admin/invitations/${encodeURIComponent(id)}/revoke`,
+      calendarId,
+      memoryWallId
+    ),
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  );
 }
 
 // Family Members Management
@@ -560,7 +874,12 @@ export function updateCalendarMemberRole(
 
 export function updateCalendarMemberPermissions(
   id: string,
-  payload: { role?: 'parent' | 'editor' | 'family_member'; can_customize_theme?: boolean },
+  payload: {
+    role?: 'parent' | 'editor' | 'family_member';
+    resource_role?: 'editor' | 'viewer';
+    can_customize_theme?: boolean;
+    can_edit_content?: boolean;
+  },
   calendarId?: string
 ): Promise<{ ok: boolean }> {
   return apiFetch(withCalendarId(`/api/admin/members/${encodeURIComponent(id)}/permissions`, calendarId), {

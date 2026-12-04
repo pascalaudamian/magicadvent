@@ -1,13 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Check, MailPlus, UserCog, ArrowRight, Palette } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowRight,
+  Check,
+  Eye,
+  MailPlus,
+  Palette,
+  Trash2,
+  UserCog,
+} from 'lucide-react';
 import type { AccessMode, CalendarSettings } from '../../types/calendar';
-import { updateAdminSettings } from '../../lib/api';
+import {
+  deleteCalendar,
+  updateAdminSettings,
+  updateCalendarLifecycle,
+} from '../../lib/api';
 import { useToast } from '../ToastContext';
 
 interface SettingsPanelProps {
   calendarId: string;
   settings: CalendarSettings;
+  isOwner?: boolean;
   onSettingsSaved: (updated: CalendarSettings) => void;
+  onCalendarDeleted?: () => Promise<void> | void;
   onOpenDesignThemes?: () => void;
   onOpenInvitations?: () => void;
   onOpenAccountSettings?: () => void;
@@ -50,16 +66,19 @@ function buildFormState(settings: CalendarSettings) {
 export function SettingsPanel({
   calendarId,
   settings,
+  isOwner = true,
   onSettingsSaved,
+  onCalendarDeleted,
   onOpenDesignThemes,
   onOpenInvitations,
   onOpenAccountSettings,
 }: SettingsPanelProps) {
-  const { notify } = useToast();
+  const { notify, confirm } = useToast();
 
   const [form, setForm] = useState(() => buildFormState(settings));
   const [showPreview, setShowPreview] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
 
   useEffect(() => {
     setForm(buildFormState(settings));
@@ -105,6 +124,44 @@ export function SettingsPanel({
       notify((err as Error).message, 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleArchive = async () => {
+    const nextArchived = !settings.is_archived;
+    setLifecycleBusy(true);
+    try {
+      const res = await updateCalendarLifecycle(calendarId, { is_archived: nextArchived });
+      onSettingsSaved(res.calendar);
+      notify(
+        nextArchived ? 'Advent Calendar archived.' : 'Advent Calendar restored.',
+        'success'
+      );
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
+  const handleDeleteCalendar = async () => {
+    const ok = await confirm({
+      title: `Delete "${settings.calendar_title}" permanently?`,
+      description:
+        'This deletes all 24 days, uploaded photographs, custom themes, invitations, and member links for this Advent Calendar. This action cannot be undone.',
+      confirmLabel: 'Delete Calendar Forever',
+      destructive: true,
+    });
+    if (!ok) return;
+    setLifecycleBusy(true);
+    try {
+      await deleteCalendar(calendarId);
+      notify(`Deleted "${settings.calendar_title}".`, 'success');
+      await onCalendarDeleted?.();
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    } finally {
+      setLifecycleBusy(false);
     }
   };
 
@@ -490,6 +547,49 @@ export function SettingsPanel({
           )}
         </div>
       </div>
+
+      {isOwner && (
+        <div className="app-card p-6 space-y-4">
+          <div>
+            <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+              Calendar Lifecycle
+            </h2>
+            <p className="mt-1 text-xs" style={{ color: 'var(--app-muted)' }}>
+              Archive this calendar to hide it from your active list while preserving photos, or permanently delete it.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={lifecycleBusy}
+              onClick={() => void handleToggleArchive()}
+              className="app-btn-secondary min-h-[42px] px-4 py-2 text-xs font-medium flex items-center gap-2 disabled:opacity-50"
+            >
+              {settings.is_archived ? (
+                <>
+                  <ArchiveRestore className="w-4 h-4" style={{ color: 'var(--app-primary)' }} />
+                  <span>Restore From Archive</span>
+                </>
+              ) : (
+                <>
+                  <Archive className="w-4 h-4" style={{ color: 'var(--app-muted)' }} />
+                  <span>Archive Calendar</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={lifecycleBusy}
+              onClick={() => void handleDeleteCalendar()}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-rose-300 bg-rose-50 text-rose-700 text-xs font-medium flex items-center gap-2 disabled:opacity-50"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete Calendar Permanently</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
